@@ -41,7 +41,7 @@ jobs:
         if: always()
         run: |
           mkdir -p _site
-          cp manifest.json affectedSegments.json stops.json lines.json ATTRIBUTION.md _site/
+          cp manifest.json affectedSegments.json stops.json lines.json puntualitat.json ATTRIBUTION.md _site/
       - uses: actions/upload-pages-artifact@v3
         if: always()
         with:

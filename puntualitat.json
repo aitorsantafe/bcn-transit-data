@@ -1,0 +1,57 @@
+{
+  "version": "2025",
+  "period": "2025",
+  "sourceUrl": "https://aitorsantafe.github.io/bcn-transit-data/puntualitat.json",
+  "success": true,
+  "schemaVersion": 2,
+  "figures": [
+    {
+      "id": "fgc-ip-2025",
+      "operator": "FGC",
+      "metric": "Índex de puntualitat",
+      "valuePct": 99.64,
+      "periodLabel": "2025 · Informe anual",
+      "periodStart": "2025-01-01",
+      "periodEnd": "2025-12-31",
+      "scope": "Línies Metropolitanes",
+      "method": "Indicador publicat per FGC. El resum no especifica un llindar de retard comparable amb els altres informes.",
+      "sourceLabel": "Informe integrat de gestió 2025",
+      "sourceUrl": "https://transparencia.fgc.cat/es/informacion-publica/planes-y-programas/informes-integrados-de-gestion/fgc_iig_2025.pdf"
+    },
+    {
+      "id": "tmb-metro-regularitat-2025",
+      "operator": "Metro TMB",
+      "metric": "Compliment de la freqüència",
+      "valuePct": 91.2,
+      "periodLabel": "2025 · Informe anual",
+      "periodStart": "2025-01-01",
+      "periodEnd": "2025-12-31",
+      "scope": "Metro de Barcelona, excepte L9 i L10",
+      "method": "Serveis que compleixen l’interval de pas programat. No és puntualitat d’arribada.",
+      "sourceLabel": "Compliment de la Carta de Serveis 2025",
+      "sourceUrl": "https://transparencia.tmb.cat/documents/525003/1485713/Compliment+Carta+de+Servei+Metro_2025_CA.pdf/630a77af-e957-40f4-cf66-e8168a271a09?t=1784106152108"
+    },
+    {
+      "id": "tram-puntualitat-2025",
+      "operator": "TRAM",
+      "metric": "Serveis amb un màxim de 2 min de retard",
+      "valuePct": 99.61,
+      "periodLabel": "2025 · Resultat anual",
+      "periodStart": "2025-01-01",
+      "periodEnd": "2025-12-31",
+      "scope": "Servei de TRAM",
+      "method": "La Carta de Serveis exclou els retards per causes alienes a TRAM. És el resultat del 2025, no l’objectiu.",
+      "sourceLabel": "Carta de Serveis · Resultats 2024 i 2025",
+      "sourceUrl": "https://tramwebcontent.blob.core.windows.net/strapi-uploads-pro/assets/Carta_de_Servicios_CAST_2026_d9317ac053.pdf"
+    }
+  ],
+  "unavailable": [
+    {
+      "id": "rodalia-barcelona",
+      "operator": "Rodalies",
+      "reason": "El tauler de Renfe mostra xifres diferents per al mateix llindar. No en publiquem cap fins a confirmar què inclou cada indicador.",
+      "sourceLabel": "Informe mensual oficial · selecció Rodalia Barcelona",
+      "sourceUrl": "https://grupo.renfe.com/es/ca/govern-i-transparencia/puntualitat-en-els-serveis/puntualitat-als-serveis-de-rodalies"
+    }
+  ]
+}

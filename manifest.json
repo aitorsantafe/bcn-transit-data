@@ -46,6 +46,10 @@
     "lines.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/lines.json",
       "sha256": "c825e7f519fe22f76a8f0a8aa28b9bc03eb0752bae2a9aa849fedbd201da83bc"
+    },
+    "puntualitat.json": {
+      "url": "https://aitorsantafe.github.io/bcn-transit-data/puntualitat.json",
+      "sha256": "11be9ca62dac6d84763cddf97ce6209ee30fcd8a9f48ef217a5f3462eaf73eef"
     }
   }
 }

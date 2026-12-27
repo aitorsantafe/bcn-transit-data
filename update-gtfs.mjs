@@ -277,6 +277,7 @@ async function main() {
   fs.writeFileSync('stops.json', stopsOut);
   fs.writeFileSync('lines.json', linesOut);
 
+  const puntBuf = fs.existsSync('puntualitat.json') ? fs.readFileSync('puntualitat.json') : Buffer.from('{}');
   const manifest = {
     version: nowIso.slice(0, 10),
     generatedAt: nowIso,
@@ -296,6 +297,10 @@ async function main() {
       'lines.json': {
         url: 'https://aitorsantafe.github.io/bcn-transit-data/lines.json',
         sha256: sha256(linesOut)
+      },
+      'puntualitat.json': {
+        url: 'https://aitorsantafe.github.io/bcn-transit-data/puntualitat.json',
+        sha256: sha256(puntBuf)
       }
     }
   };
