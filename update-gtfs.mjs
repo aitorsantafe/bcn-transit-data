@@ -103,13 +103,50 @@ export function parseCsv(text) {
   });
 }
 
+export function normalizeStopName(name) {
+  return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[-–|']/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 export function regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLinesDoc, nowIso = new Date().toISOString()) {
   const version = nowIso.slice(0, 10);
-  const stopsMap = new Map((existingStopsDoc.stops || []).map(s => [s.id, { ...s }]));
+  const stopsMap = new Map();
   const stopsByCodeNet = new Map();
-  for (const s of stopsMap.values()) {
+
+  for (const rawStop of (existingStopsDoc.stops || [])) {
+    if (rawStop.network === 'tram' && !String(rawStop.id || '').startsWith('tram:')) {
+      continue;
+    }
+    const s = { ...rawStop };
+    stopsMap.set(s.id, s);
     stopsByCodeNet.set(`${s.network}:${String(s.code || '').toUpperCase()}`, s.id);
   }
+
+  const findNearbyTramId = (name, lat, lon) => {
+    const norm = normalizeStopName(name);
+    if (!norm) return null;
+    for (const s of stopsMap.values()) {
+      if (s.network !== 'tram' || !String(s.id || '').startsWith('tram:')) continue;
+      if (normalizeStopName(s.name) === norm && haversineMeters(s.lat, s.lon, lat, lon) < 50) {
+        return s.id;
+      }
+    }
+    return null;
+  };
 
   const routesByNetCode = new Map();
   for (const feed of parsedFeeds) {
@@ -119,14 +156,20 @@ export function regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLines
       const lat = Number(st.stop_lat);
       const lon = Number(st.stop_lon);
       if (!code || !name || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-      const existingId = stopsByCodeNet.get(`${feed.network}:${code.toUpperCase()}`);
+
+      let existingId = stopsByCodeNet.get(`${feed.network}:${code.toUpperCase()}`);
+      if (!existingId && feed.network === 'tram') {
+        existingId = findNearbyTramId(name, lat, lon);
+      }
+
       if (existingId && stopsMap.has(existingId)) {
         const cur = stopsMap.get(existingId);
         cur.name = name;
         cur.lat = Number(lat.toFixed(6));
         cur.lon = Number(lon.toFixed(6));
       } else {
-        const newId = `${feed.id}:${code}`;
+        const stablePrefix = feed.network === 'tram' ? 'tram' : feed.id;
+        const newId = `${stablePrefix}:${code}`;
         stopsMap.set(newId, {
           id: newId,
           network: feed.network,
@@ -260,6 +303,6 @@ async function main() {
   console.log('Regenerated catalogs successfully:', manifest.version, sourceStatus);
 }
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('update-gtfs.mjs')) {
+if (process.argv[1] && process.argv[1].split(/[\\/]/).pop() === 'update-gtfs.mjs') {
   main();
 }

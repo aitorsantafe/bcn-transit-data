@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { extractZipFiles, parseCsv, regenerateFromFeeds, sha256 } from './update-gtfs.mjs';
+import { extractZipFiles, parseCsv, regenerateFromFeeds, sha256, normalizeStopName, haversineMeters } from './update-gtfs.mjs';
 
 function buildTestZip(entries) {
   const localParts = [];
@@ -77,4 +77,42 @@ assert.notEqual(newStopsHash, origStopsHash, 'stops.json sha256 must change when
 assert.notEqual(newLinesHash, origLinesHash, 'lines.json sha256 must change when GTFS routes.txt changes');
 assert.ok(stopsDoc.stops.some(s => s.name === 'Parada Nova Test'), 'New stop from stops.txt must appear in stops.json');
 assert.equal(linesDoc.lines.find(l => l.code === 'T4').color, '#11AA44', 'Route color from routes.txt must update lines.json');
-console.log('PASS: test-update-gtfs.mjs verified stops.json, lines.json and sha256 regeneration!');
+
+// Verify no two TRAM stops share the same normalized name within 50m (even when GTFS feed uses a different stop_code)
+const sampleTram = existingStops.stops.find(s => s.network === 'tram');
+assert.ok(sampleTram, 'Baseline must have a tram stop');
+const dupCheck = regenerateFromFeeds(
+  [{
+    id: 'tram_tbx',
+    network: 'tram',
+    operator: 'TRAM',
+    stops: [{ stop_id: 'ALT999', stop_code: 'ALT999', stop_name: sampleTram.name, stop_lat: String(sampleTram.lat), stop_lon: String(sampleTram.lon) }],
+    routes: []
+  }],
+  existingStops,
+  existingLines,
+  '2027-01-02T04:00:00Z'
+);
+const usedInLines = new Set();
+for (const l of (existingLines.lines || [])) {
+  for (const sid of (l.stops || [])) usedInLines.add(sid);
+}
+for (const g of (existingLines.interchangeGroups || [])) {
+  for (const sid of (g.stops || [])) usedInLines.add(sid);
+}
+
+const tramStops = dupCheck.stopsDoc.stops.filter(s => s.network === 'tram');
+assert.equal(tramStops.some(s => s.id === 'tram:ALT999'), false, 'Duplicate GTFS TRAM stop within 50m must be discarded');
+for (let i = 0; i < tramStops.length; i++) {
+  assert.ok(tramStops[i].id.startsWith('tram:'), `TRAM stop id must use tram: prefix, got ${tramStops[i].id}`);
+  for (let j = i + 1; j < tramStops.length; j++) {
+    if (normalizeStopName(tramStops[i].name) === normalizeStopName(tramStops[j].name)) {
+      const dist = haversineMeters(tramStops[i].lat, tramStops[i].lon, tramStops[j].lat, tramStops[j].lon);
+      if (usedInLines.has(tramStops[i].id) && usedInLines.has(tramStops[j].id)) continue;
+      assert.ok(dist >= 50, `Duplicate TRAM stop "${tramStops[i].name}" (${tramStops[i].id} vs ${tramStops[j].id}) within ${dist.toFixed(1)}m (< 50m)`);
+    }
+  }
+}
+const newStop = stopsDoc.stops.find(s => s.name === 'Parada Nova Test');
+assert.ok(newStop && newStop.id.startsWith('tram:'), 'New TRAM stop must use stable tram: id');
+console.log('PASS: test-update-gtfs.mjs verified stops.json, lines.json, sha256 and TRAM <50m deduplication!');
