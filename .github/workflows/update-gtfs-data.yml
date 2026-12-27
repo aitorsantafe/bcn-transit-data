@@ -25,20 +25,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Fetch GTFS feeds and update manifest
+      - name: Run GTFS regeneration test
+        run: node test-update-gtfs.mjs
+      - name: Fetch GTFS feeds and regenerate stops.json & lines.json
+        id: gtfs
         run: node update-gtfs.mjs
-      - name: Commit updated manifest if changed
+      - name: Commit updated files if changed
+        if: always()
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add manifest.json affectedSegments.json stops.json
+          git add manifest.json affectedSegments.json stops.json lines.json
           git diff --cached --quiet || (git commit -m "chore: daily GTFS & manifest update" && git push)
       - name: Package static site
+        if: always()
         run: |
           mkdir -p _site
-          cp manifest.json affectedSegments.json stops.json _site/
+          cp manifest.json affectedSegments.json stops.json lines.json ATTRIBUTION.md _site/
       - uses: actions/upload-pages-artifact@v3
+        if: always()
         with:
           path: _site
       - id: deployment
+        if: always()
         uses: actions/deploy-pages@v4
+      - name: Fail job if GTFS fetch was stale
+        if: steps.gtfs.outcome == 'failure'
+        run: exit 1
