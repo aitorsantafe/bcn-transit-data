@@ -1,0 +1,14 @@
+{
+  "version": "2026-12-27",
+  "generatedAt": "2026-12-27T21:12:18.906Z",
+  "files": {
+    "affectedSegments.json": {
+      "url": "https://aitorsantafe.github.io/bcn-transit-data/affectedSegments.json",
+      "sha256": "2e2eba2a69ca463bbaa5f08582d966bb4247f2dbdbc379ae39a68f81ac8a79bb"
+    },
+    "stops.json": {
+      "url": "https://aitorsantafe.github.io/bcn-transit-data/stops.json",
+      "sha256": "95300d7596738d8faccbcc5330eb5df652d84cbe7a5598d6776d3b15155fea4c"
+    }
+  }
+}

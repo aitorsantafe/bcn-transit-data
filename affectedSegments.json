@@ -1,0 +1,96 @@
+{
+  "version": "2026-12-27",
+  "generatedAt": "2026-12-27T21:00:00Z",
+  "segments": [
+    {
+      "line": "R3",
+      "from": "Fabra i Puig",
+      "to": "La Garriga",
+      "validFrom": "2026-01-01",
+      "validUntil": "2027-12-31",
+      "alternative": "Bus alternatiu",
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+    },
+    {
+      "line": "R7",
+      "from": "Fabra i Puig",
+      "to": "Montcada Bifurcació",
+      "validFrom": "2026-01-01",
+      "validUntil": "2027-12-31",
+      "alternative": "Utilitzar R4",
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+    },
+    {
+      "line": "R7",
+      "from": "Cerdanyola del Vallès",
+      "to": "Cerdanyola Universitat",
+      "validFrom": "2026-01-01",
+      "validUntil": "2027-12-31",
+      "alternative": "Bus alternatiu",
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+    },
+    {
+      "line": "R13",
+      "from": "Lleida Pirineus",
+      "to": "La Plana Picamoixons",
+      "validFrom": "2026-01-01",
+      "validUntil": "2027-12-31",
+      "alternative": "Bus alternatiu",
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+    },
+    {
+      "line": "R14",
+      "from": "Lleida Pirineus",
+      "to": "La Plana Picamoixons",
+      "validFrom": "2026-01-01",
+      "validUntil": "2027-12-31",
+      "alternative": "Bus alternatiu",
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+    },
+    {
+      "line": "R13",
+      "from": "Sant Vicenç de Calders",
+      "to": "El Prat",
+      "validFrom": "2026-01-01",
+      "validUntil": "2027-12-31",
+      "alternative": "Bus alternatiu",
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+    },
+    {
+      "line": "R14",
+      "from": "Sant Vicenç de Calders",
+      "to": "El Prat",
+      "validFrom": "2026-01-01",
+      "validUntil": "2027-12-31",
+      "alternative": "Bus alternatiu",
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+    },
+    {
+      "line": "RL4",
+      "from": "Manresa",
+      "to": "Terrassa Estació del Nord",
+      "validFrom": "2026-01-01",
+      "validUntil": "2027-12-31",
+      "alternative": "Utilitzar R4",
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+    },
+    {
+      "line": "T5",
+      "from": "Glòries",
+      "to": "Can Jaumandreu",
+      "validFrom": "2026-10-01",
+      "validUntil": "2027-06-21",
+      "alternative": "Utilitzar T4",
+      "source": "https://www.atm.cat/w/ndp-final-2a-fase-gran-via"
+    },
+    {
+      "line": "T6",
+      "from": "Glòries",
+      "to": "Can Jaumandreu",
+      "validFrom": "2026-10-01",
+      "validUntil": "2027-06-21",
+      "alternative": "Utilitzar T4",
+      "source": "https://www.atm.cat/w/ndp-final-2a-fase-gran-via"
+    }
+  ]
+}
