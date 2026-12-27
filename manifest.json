@@ -1,6 +1,28 @@
 {
   "version": "2026-12-27",
-  "generatedAt": "2026-12-27T21:12:18.906Z",
+  "generatedAt": "2026-12-27T21:13:05.535Z",
+  "sources": {
+    "fgc": {
+      "ok": true,
+      "status": 200,
+      "bytes": 1876134
+    },
+    "tram_tbx": {
+      "ok": false,
+      "status": 403,
+      "bytes": 0
+    },
+    "tram_tbs": {
+      "ok": false,
+      "status": 403,
+      "bytes": 0
+    },
+    "amb": {
+      "ok": true,
+      "status": 200,
+      "bytes": 8120011
+    }
+  },
   "files": {
     "affectedSegments.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/affectedSegments.json",
