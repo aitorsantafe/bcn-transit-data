@@ -53,9 +53,11 @@ export function buildRodaliesGtfsFromZip(buffer) {
   for (const t of tripsRaw) {
     const code = routeCodeById.get(t.route_id);
     if (!code || !t.trip_id) continue;
+    const numMatch = t.trip_id.match(/[A-Z](\d{5})/) || t.trip_id.match(/(\d{5})/);
+    const trainNum = (t.trip_short_name || (numMatch ? numMatch[1] : t.trip_id)).trim();
     catTrips.set(t.trip_id, {
       line: code,
-      tripId: t.trip_id,
+      tripId: trainNum,
       headsign: t.trip_headsign || '',
       serviceId: t.service_id || '',
       stops: []
