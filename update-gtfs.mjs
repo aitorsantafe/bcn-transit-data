@@ -26,7 +26,7 @@ function parseHmsToMinutes(hms) {
 }
 
 export function buildRodaliesGtfsFromZip(buffer) {
-  const files = extractZipFiles(buffer, ['routes.txt', 'stops.txt', 'trips.txt', 'stop_times.txt', 'calendar.txt']);
+  const files = extractZipFiles(buffer, ['routes.txt', 'stops.txt', 'trips.txt', 'stop_times.txt', 'calendar.txt', 'calendar_dates.txt']);
   if (!files['routes.txt'] || !files['stops.txt'] || !files['trips.txt'] || !files['stop_times.txt'] || !files['calendar.txt']) {
     throw new Error('Renfe GTFS missing required txt files');
   }
@@ -146,10 +146,180 @@ export function buildRodaliesGtfsFromZip(buffer) {
     };
   }
 
+  const calendarDates = {};
+  if (files['calendar_dates.txt']) {
+    for (const cd of parseCsv(files['calendar_dates.txt']).map(trimRow)) {
+      const sid = cd.service_id;
+      const date = cd.date;
+      const exType = cd.exception_type;
+      if (!sid || !date || !usedServiceIds.has(sid)) continue;
+      if (!calendarDates[sid]) calendarDates[sid] = { added: [], removed: [] };
+      if (exType === '1') calendarDates[sid].added.push(date);
+      else if (exType === '2') calendarDates[sid].removed.push(date);
+    }
+    for (const sid of Object.keys(calendarDates)) {
+      if (calendarDates[sid].added.length === 0) delete calendarDates[sid].added;
+      if (calendarDates[sid].removed.length === 0) delete calendarDates[sid].removed;
+      if (!calendarDates[sid].added && !calendarDates[sid].removed) delete calendarDates[sid];
+    }
+  }
+
   if (stops.length < 100 || trips.length < 500) {
     throw new Error(`Unexpectedly small Rodalies GTFS output: stops=${stops.length}, trips=${trips.length}`);
   }
-  return { stops, coords, calendar, trips };
+  return { stops, coords, calendar, calendarDates, trips };
+}
+
+export function buildTramSchedulesFromZips(buffers) {
+  const trimRow = (row) => {
+    const out = {};
+    for (const [k, v] of Object.entries(row)) out[k.trim()] = String(v ?? '').trim();
+    return out;
+  };
+
+  const stops = [];
+  const coords = {};
+  const stopIdxByGlobalKey = new Map();
+  const calendar = {};
+  const calendarDates = {};
+  const trips = [];
+
+  for (let feedIdx = 0; feedIdx < buffers.length; feedIdx++) {
+    const files = extractZipFiles(buffers[feedIdx], ['routes.txt', 'stops.txt', 'trips.txt', 'stop_times.txt', 'calendar.txt', 'calendar_dates.txt']);
+    if (!files['routes.txt'] || !files['stops.txt'] || !files['trips.txt'] || !files['stop_times.txt']) {
+      throw new Error(`TRAM GTFS[${feedIdx}] missing required txt files`);
+    }
+
+    const routes = parseCsv(files['routes.txt']).map(trimRow);
+    const routeCodeById = new Map();
+    for (const r of routes) {
+      const rid = r.route_id;
+      const shortName = (r.route_short_name || r.route_id || '').toUpperCase();
+      if (rid && /^T\d+$/i.test(shortName)) {
+        routeCodeById.set(rid, shortName);
+      }
+    }
+
+    const prefix = `f${feedIdx}:`;
+    const tripsRaw = parseCsv(files['trips.txt']).map(trimRow);
+    const tramTrips = new Map();
+    const usedServiceIds = new Set();
+    for (const t of tripsRaw) {
+      const code = routeCodeById.get(t.route_id);
+      if (!code || !t.trip_id) continue;
+      const sid = t.service_id ? `${prefix}${t.service_id}` : '';
+      tramTrips.set(t.trip_id, {
+        line: code,
+        tripId: (t.trip_short_name || t.trip_id).trim(),
+        headsign: t.trip_headsign || '',
+        serviceId: sid,
+        stops: []
+      });
+      if (sid) usedServiceIds.add(sid);
+    }
+
+    const stLines = files['stop_times.txt'].replace(/^\uFEFF/, '').split(/\r?\n/);
+    const stHeaders = (stLines[0] || '').split(',').map(h => h.trim());
+    const iTrip = stHeaders.indexOf('trip_id');
+    const iDep = stHeaders.indexOf('departure_time');
+    const iArr = stHeaders.indexOf('arrival_time');
+    const iStop = stHeaders.indexOf('stop_id');
+    const iSeq = stHeaders.indexOf('stop_sequence');
+    for (let i = 1; i < stLines.length; i++) {
+      const line = stLines[i];
+      if (!line) continue;
+      const cols = line.split(',');
+      const tid = (cols[iTrip] || '').trim();
+      const trip = tramTrips.get(tid);
+      if (!trip) continue;
+      const stopId = (cols[iStop] || '').trim();
+      const depMin = parseHmsToMinutes(cols[iDep] || cols[iArr]);
+      const seq = Number((cols[iSeq] || '0').trim());
+      if (stopId && depMin !== null) {
+        trip.stops.push({ seq, stopId, depMin });
+      }
+    }
+
+    const stopLookup = new Map();
+    for (const s of parseCsv(files['stops.txt']).map(trimRow)) {
+      if (s.stop_id) stopLookup.set(s.stop_id, s);
+    }
+
+    const ensureStopIdx = (stopId) => {
+      const globalKey = `${prefix}${stopId}`;
+      if (stopIdxByGlobalKey.has(globalKey)) return stopIdxByGlobalKey.get(globalKey);
+      const meta = stopLookup.get(stopId);
+      if (!meta) return -1;
+      const idx = stops.length;
+      stopIdxByGlobalKey.set(globalKey, idx);
+      stops.push([globalKey, meta.stop_name || stopId]);
+      const lat = Number(meta.stop_lat);
+      const lon = Number(meta.stop_lon);
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        coords[globalKey] = [Math.round(lat * 100000) / 100000, Math.round(lon * 100000) / 100000];
+      }
+      return idx;
+    };
+
+    for (const trip of tramTrips.values()) {
+      if (trip.stops.length < 2) continue;
+      trip.stops.sort((a, b) => a.seq - b.seq);
+      const pairs = [];
+      for (const st of trip.stops) {
+        const idx = ensureStopIdx(st.stopId);
+        if (idx >= 0) pairs.push(idx, st.depMin);
+      }
+      if (pairs.length < 4) continue;
+      const firstMin = pairs[1];
+      const lastMin = pairs[pairs.length - 1];
+      const durMin = Math.max(1, lastMin - firstMin);
+      const lastStopName = stops[pairs[pairs.length - 2]]?.[1] || trip.headsign;
+      trips.push([trip.line, trip.tripId, trip.headsign || lastStopName, durMin, pairs, trip.serviceId]);
+    }
+
+    if (files['calendar.txt']) {
+      for (const c of parseCsv(files['calendar.txt']).map(trimRow)) {
+        const sid = c.service_id ? `${prefix}${c.service_id}` : '';
+        if (!sid || !usedServiceIds.has(sid)) continue;
+        calendar[sid] = {
+          days: [
+            Number(c.monday || 0),
+            Number(c.tuesday || 0),
+            Number(c.wednesday || 0),
+            Number(c.thursday || 0),
+            Number(c.friday || 0),
+            Number(c.saturday || 0),
+            Number(c.sunday || 0)
+          ],
+          start: c.start_date || '',
+          end: c.end_date || ''
+        };
+      }
+    }
+
+    if (files['calendar_dates.txt']) {
+      for (const cd of parseCsv(files['calendar_dates.txt']).map(trimRow)) {
+        const sid = cd.service_id ? `${prefix}${cd.service_id}` : '';
+        const date = cd.date;
+        const exType = cd.exception_type;
+        if (!sid || !date || !usedServiceIds.has(sid)) continue;
+        if (!calendarDates[sid]) calendarDates[sid] = { added: [], removed: [] };
+        if (exType === '1') calendarDates[sid].added.push(date);
+        else if (exType === '2') calendarDates[sid].removed.push(date);
+      }
+    }
+  }
+
+  for (const sid of Object.keys(calendarDates)) {
+    if (calendarDates[sid].added.length === 0) delete calendarDates[sid].added;
+    if (calendarDates[sid].removed.length === 0) delete calendarDates[sid].removed;
+    if (!calendarDates[sid].added && !calendarDates[sid].removed) delete calendarDates[sid];
+  }
+
+  if (stops.length < 20 || trips.length < 100) {
+    throw new Error(`Unexpectedly small TRAM GTFS output: stops=${stops.length}, trips=${trips.length}`);
+  }
+  return { stops, coords, calendar, calendarDates, trips };
 }
 
 // Minimal pure-JS ZIP reader using Node built-in zlib (no external deps)
@@ -367,6 +537,7 @@ async function main() {
 
   const sourceStatus = {};
   const parsedFeeds = [];
+  const tramZipBuffers = [];
   let hasFailure = false;
 
   for (const src of GTFS_SOURCES) {
@@ -378,6 +549,7 @@ async function main() {
         continue;
       }
       const buf = Buffer.from(await res.arrayBuffer());
+      if (src.network === 'tram') tramZipBuffers.push(buf);
       const files = extractZipFiles(buf, ['stops.txt', 'routes.txt']);
       const stops = files['stops.txt'] ? parseCsv(files['stops.txt']) : [];
       const routes = files['routes.txt'] ? parseCsv(files['routes.txt']) : [];
@@ -417,6 +589,22 @@ async function main() {
     sourceStatus.renfe = { ok: false, error: err.message };
   }
 
+  let tramSchedulesDoc = null;
+  if (!hasFailure && tramZipBuffers.length > 0) {
+    try {
+      tramSchedulesDoc = buildTramSchedulesFromZips(tramZipBuffers);
+      sourceStatus.tramSchedules = {
+        ok: true,
+        stops: tramSchedulesDoc.stops.length,
+        trips: tramSchedulesDoc.trips.length,
+        calendarDates: Object.keys(tramSchedulesDoc.calendarDates).length
+      };
+    } catch (err) {
+      hasFailure = true;
+      sourceStatus.tramSchedules = { ok: false, error: err.message };
+    }
+  }
+
   const nowIso = new Date().toISOString();
   if (hasFailure) {
     const staleManifest = {
@@ -437,9 +625,11 @@ async function main() {
   const stopsOut = Buffer.from(JSON.stringify(stopsDoc));
   const linesOut = Buffer.from(JSON.stringify(linesDoc));
   const rodaliesOut = Buffer.from(JSON.stringify(rodaliesGtfsDoc));
+  const tramOut = Buffer.from(JSON.stringify(tramSchedulesDoc));
   fs.writeFileSync('stops.json', stopsOut);
   fs.writeFileSync('lines.json', linesOut);
   fs.writeFileSync('rodaliesGtfs.json', rodaliesOut);
+  fs.writeFileSync('tramSchedules.json', tramOut);
 
   const puntBuf = fs.existsSync('puntualitat.json') ? fs.readFileSync('puntualitat.json') : Buffer.from('{}');
   const manifest = {
@@ -469,6 +659,10 @@ async function main() {
       'rodaliesGtfs.json': {
         url: 'https://aitorsantafe.github.io/bcn-transit-data/rodaliesGtfs.json',
         sha256: sha256(rodaliesOut)
+      },
+      'tramSchedules.json': {
+        url: 'https://aitorsantafe.github.io/bcn-transit-data/tramSchedules.json',
+        sha256: sha256(tramOut)
       }
     }
   };

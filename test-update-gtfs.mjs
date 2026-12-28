@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { extractZipFiles, parseCsv, regenerateFromFeeds, sha256, normalizeStopName, haversineMeters } from './update-gtfs.mjs';
+import { extractZipFiles, parseCsv, regenerateFromFeeds, sha256, normalizeStopName, haversineMeters, buildTramSchedulesFromZips, buildRodaliesGtfsFromZip } from './update-gtfs.mjs';
 
 function buildTestZip(entries) {
   const localParts = [];
@@ -115,4 +115,28 @@ for (let i = 0; i < tramStops.length; i++) {
 }
 const newStop = stopsDoc.stops.find(s => s.name === 'Parada Nova Test');
 assert.ok(newStop && newStop.id.startsWith('tram:'), 'New TRAM stop must use stable tram: id');
-console.log('PASS: test-update-gtfs.mjs verified stops.json, lines.json, sha256 and TRAM <50m deduplication!');
+
+// Verify tramSchedules.json generation from GTFS (calendar_dates.txt)
+const tramDoc = JSON.parse(fs.readFileSync('tramSchedules.json', 'utf8'));
+assert.ok(Array.isArray(tramDoc.stops) && tramDoc.stops.length >= 20, 'tramSchedules.json must contain stops');
+assert.ok(Array.isArray(tramDoc.trips) && tramDoc.trips.length >= 100, 'tramSchedules.json must contain trips');
+assert.ok(tramDoc.calendarDates && Object.keys(tramDoc.calendarDates).length > 0, 'tramSchedules.json must contain calendarDates');
+assert.ok(tramDoc.trips.some(t => t[0] === 'T5'), 'tramSchedules.json must contain T5 trips');
+
+// Verify Rodalies calendar_dates.txt parsing (added/removed exceptions for holidays)
+const fakeRodaliesStops = Array.from({ length: 105 }, (_, i) => `788${String(i).padStart(2, '0')},Stop ${i},41.38,2.17`).join('\n');
+const fakeTrips = Array.from({ length: 505 }, (_, i) => `51T0001,SVC_${i % 2},T${i},Blanes`).join('\n');
+const fakeStopTimes = Array.from({ length: 505 }, (_, i) => `T${i},08:00:00,08:00:00,788${String(i % 105).padStart(2, '0')},1\nT${i},08:15:00,08:15:00,788${String((i + 1) % 105).padStart(2, '0')},2`).join('\n');
+const fakeRodaliesZip = buildTestZip({
+  'routes.txt': 'route_id,route_short_name\n51T0001,R1\n',
+  'stops.txt': `stop_id,stop_name,stop_lat,stop_lon\n${fakeRodaliesStops}\n`,
+  'trips.txt': `route_id,service_id,trip_id,trip_headsign\n${fakeTrips}\n`,
+  'stop_times.txt': `trip_id,arrival_time,departure_time,stop_id,stop_sequence\n${fakeStopTimes}\n`,
+  'calendar.txt': 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nSVC_0,1,1,1,1,1,0,0,20261201,20270131\nSVC_1,0,0,0,0,0,0,1,20261201,20270131\n',
+  'calendar_dates.txt': 'service_id,date,exception_type\nSVC_0,20261225,2\nSVC_1,20261225,1\n'
+});
+const rodTest = buildRodaliesGtfsFromZip(fakeRodaliesZip);
+assert.deepEqual(rodTest.calendarDates.SVC_0.removed, ['20261225'], 'Rodalies must preserve removed holiday exception');
+assert.deepEqual(rodTest.calendarDates.SVC_1.added, ['20261225'], 'Rodalies must preserve added holiday exception');
+
+console.log('PASS: test-update-gtfs.mjs verified stops.json, lines.json, sha256, TRAM <50m deduplication, tramSchedules, and Rodalies calendarDates!');
