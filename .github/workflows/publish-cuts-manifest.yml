@@ -1,0 +1,56 @@
+name: Publish Cuts Manifest to Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'affectedSegments.json'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publish-manifest:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Regenerate manifest.json sha256 for affectedSegments.json
+        run: |
+          node -e "
+            const fs = require('fs');
+            const crypto = require('crypto');
+            const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+            const buf = fs.readFileSync('affectedSegments.json');
+            manifest.version = new Date().toISOString().slice(0, 10);
+            manifest.generatedAt = new Date().toISOString();
+            manifest.files['affectedSegments.json'].sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+            fs.writeFileSync('manifest.json', JSON.stringify(manifest, null, 2) + '\n');
+          "
+      - name: Commit updated manifest.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add manifest.json
+          git diff --cached --quiet || (git commit -m "chore: update manifest sha256 after affectedSegments merge" && git push)
+      - name: Package static site
+        run: |
+          mkdir -p _site
+          cp manifest.json affectedSegments.json stops.json lines.json puntualitat.json rodaliesGtfs.json tramSchedules.json ATTRIBUTION.md _site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
