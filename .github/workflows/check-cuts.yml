@@ -26,6 +26,12 @@ jobs:
           TMB_APP_ID: ${{ secrets.TMB_APP_ID }}
           TMB_APP_KEY: ${{ secrets.TMB_APP_KEY }}
         run: node build-cuts.mjs
+      - name: Persist cuts-state.json on main for 3-run removal tracking
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add cuts-state.json
+          git diff --cached --quiet || (git commit -m "chore(cuts): update cuts-state.json" && git push origin main)
       - name: Open or update single Pull Request for proposed cuts
         if: steps.cuts.outputs.has_pr == 'true'
         env:
