@@ -13,6 +13,143 @@ export const GTFS_SOURCES = [
   { id: 'amb', network: 'bus', operator: 'AMB', url: 'https://www.ambmobilitat.cat/OpenData/google_transit.zip' }
 ];
 
+export const RENFE_GTFS_URL = 'https://ssl.renfe.com/ftransit/Fichero_CER_FOMENTO/fomento_transit.zip';
+const RODALIES_CAT_CODES = new Set(['R1', 'R2', 'R2N', 'R2S', 'R3', 'R4', 'R7', 'R8', 'R11', 'R13', 'R14', 'R15', 'R16', 'R17', 'RG1', 'RL3', 'RL4', 'RT1', 'RT2']);
+
+function parseHmsToMinutes(hms) {
+  const parts = String(hms || '').trim().split(':');
+  if (parts.length < 2) return null;
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
+  return h * 60 + m;
+}
+
+export function buildRodaliesGtfsFromZip(buffer) {
+  const files = extractZipFiles(buffer, ['routes.txt', 'stops.txt', 'trips.txt', 'stop_times.txt', 'calendar.txt']);
+  if (!files['routes.txt'] || !files['stops.txt'] || !files['trips.txt'] || !files['stop_times.txt'] || !files['calendar.txt']) {
+    throw new Error('Renfe GTFS missing required txt files');
+  }
+
+  const trimRow = (row) => {
+    const out = {};
+    for (const [k, v] of Object.entries(row)) out[k.trim()] = String(v ?? '').trim();
+    return out;
+  };
+
+  const routes = parseCsv(files['routes.txt']).map(trimRow);
+  const routeCodeById = new Map();
+  for (const r of routes) {
+    const rid = r.route_id;
+    const shortName = (r.route_short_name || '').toUpperCase();
+    if (rid && (rid.startsWith('51T') || RODALIES_CAT_CODES.has(shortName))) {
+      routeCodeById.set(rid, shortName);
+    }
+  }
+
+  const tripsRaw = parseCsv(files['trips.txt']).map(trimRow);
+  const catTrips = new Map();
+  const usedServiceIds = new Set();
+  for (const t of tripsRaw) {
+    const code = routeCodeById.get(t.route_id);
+    if (!code || !t.trip_id) continue;
+    catTrips.set(t.trip_id, {
+      line: code,
+      tripId: t.trip_id,
+      headsign: t.trip_headsign || '',
+      serviceId: t.service_id || '',
+      stops: []
+    });
+    if (t.service_id) usedServiceIds.add(t.service_id);
+  }
+
+  // Parse stop_times.txt line-by-line to keep memory low
+  const stLines = files['stop_times.txt'].replace(/^\uFEFF/, '').split(/\r?\n/);
+  const stHeaders = (stLines[0] || '').split(',').map(h => h.trim());
+  const iTrip = stHeaders.indexOf('trip_id');
+  const iDep = stHeaders.indexOf('departure_time');
+  const iArr = stHeaders.indexOf('arrival_time');
+  const iStop = stHeaders.indexOf('stop_id');
+  const iSeq = stHeaders.indexOf('stop_sequence');
+  for (let i = 1; i < stLines.length; i++) {
+    const line = stLines[i];
+    if (!line) continue;
+    const cols = line.split(',');
+    const tid = (cols[iTrip] || '').trim();
+    const trip = catTrips.get(tid);
+    if (!trip) continue;
+    const stopId = (cols[iStop] || '').trim();
+    const depMin = parseHmsToMinutes(cols[iDep] || cols[iArr]);
+    const seq = Number((cols[iSeq] || '0').trim());
+    if (stopId && depMin !== null) {
+      trip.stops.push({ seq, stopId, depMin });
+    }
+  }
+
+  const stopLookup = new Map();
+  for (const s of parseCsv(files['stops.txt']).map(trimRow)) {
+    if (s.stop_id) stopLookup.set(s.stop_id, s);
+  }
+
+  const stopIdxById = new Map();
+  const stops = [];
+  const coords = {};
+  const ensureStopIdx = (stopId) => {
+    if (stopIdxById.has(stopId)) return stopIdxById.get(stopId);
+    const meta = stopLookup.get(stopId);
+    if (!meta) return -1;
+    const idx = stops.length;
+    stopIdxById.set(stopId, idx);
+    stops.push([stopId, meta.stop_name || stopId]);
+    const lat = Number(meta.stop_lat);
+    const lon = Number(meta.stop_lon);
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      coords[stopId] = [Math.round(lat * 100000) / 100000, Math.round(lon * 100000) / 100000];
+    }
+    return idx;
+  };
+
+  const trips = [];
+  for (const trip of catTrips.values()) {
+    if (trip.stops.length < 2) continue;
+    trip.stops.sort((a, b) => a.seq - b.seq);
+    const pairs = [];
+    for (const st of trip.stops) {
+      const idx = ensureStopIdx(st.stopId);
+      if (idx >= 0) pairs.push(idx, st.depMin);
+    }
+    if (pairs.length < 4) continue;
+    const firstMin = pairs[1];
+    const lastMin = pairs[pairs.length - 1];
+    const durMin = Math.max(1, lastMin - firstMin);
+    const lastStopName = stops[pairs[pairs.length - 2]]?.[1] || trip.headsign;
+    trips.push([trip.line, trip.tripId, trip.headsign || lastStopName, durMin, pairs, trip.serviceId]);
+  }
+
+  const calendar = {};
+  for (const c of parseCsv(files['calendar.txt']).map(trimRow)) {
+    if (!c.service_id || !usedServiceIds.has(c.service_id)) continue;
+    calendar[c.service_id] = {
+      days: [
+        Number(c.monday || 0),
+        Number(c.tuesday || 0),
+        Number(c.wednesday || 0),
+        Number(c.thursday || 0),
+        Number(c.friday || 0),
+        Number(c.saturday || 0),
+        Number(c.sunday || 0)
+      ],
+      start: c.start_date || '',
+      end: c.end_date || ''
+    };
+  }
+
+  if (stops.length < 100 || trips.length < 500) {
+    throw new Error(`Unexpectedly small Rodalies GTFS output: stops=${stops.length}, trips=${trips.length}`);
+  }
+  return { stops, coords, calendar, trips };
+}
+
 // Minimal pure-JS ZIP reader using Node built-in zlib (no external deps)
 export function extractZipFiles(buffer, wantedNames) {
   const wanted = new Set(wantedNames.map(n => n.toLowerCase()));
@@ -255,6 +392,29 @@ async function main() {
     }
   }
 
+  let rodaliesGtfsDoc = null;
+  try {
+    const rRes = await fetch(RENFE_GTFS_URL, { headers: { 'User-Agent': 'bcn-transit-data/1.0' } });
+    if (!rRes.ok) {
+      hasFailure = true;
+      sourceStatus.renfe = { ok: false, status: rRes.status };
+    } else {
+      const rBuf = Buffer.from(await rRes.arrayBuffer());
+      rodaliesGtfsDoc = buildRodaliesGtfsFromZip(rBuf);
+      sourceStatus.renfe = {
+        ok: true,
+        status: rRes.status,
+        bytes: rBuf.byteLength,
+        stops: rodaliesGtfsDoc.stops.length,
+        trips: rodaliesGtfsDoc.trips.length,
+        calendars: Object.keys(rodaliesGtfsDoc.calendar).length
+      };
+    }
+  } catch (err) {
+    hasFailure = true;
+    sourceStatus.renfe = { ok: false, error: err.message };
+  }
+
   const nowIso = new Date().toISOString();
   if (hasFailure) {
     const staleManifest = {
@@ -274,8 +434,10 @@ async function main() {
   const { stopsDoc, linesDoc } = regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLinesDoc, nowIso);
   const stopsOut = Buffer.from(JSON.stringify(stopsDoc));
   const linesOut = Buffer.from(JSON.stringify(linesDoc));
+  const rodaliesOut = Buffer.from(JSON.stringify(rodaliesGtfsDoc));
   fs.writeFileSync('stops.json', stopsOut);
   fs.writeFileSync('lines.json', linesOut);
+  fs.writeFileSync('rodaliesGtfs.json', rodaliesOut);
 
   const puntBuf = fs.existsSync('puntualitat.json') ? fs.readFileSync('puntualitat.json') : Buffer.from('{}');
   const manifest = {
@@ -283,7 +445,7 @@ async function main() {
     generatedAt: nowIso,
     stale: false,
     lastGoodAt: nowIso,
-    attribution: 'FGC (CC BY 4.0), TRAM, AMB (Llei 37/2007), TMB (condicions TMB Open Data), gencat.cat i ATM',
+    attribution: 'FGC (CC BY 4.0), TRAM, AMB (Llei 37/2007), TMB (condicions TMB Open Data), Renfe, gencat.cat i ATM',
     sources: sourceStatus,
     files: {
       'affectedSegments.json': {
@@ -301,6 +463,10 @@ async function main() {
       'puntualitat.json': {
         url: 'https://aitorsantafe.github.io/bcn-transit-data/puntualitat.json',
         sha256: sha256(puntBuf)
+      },
+      'rodaliesGtfs.json': {
+        url: 'https://aitorsantafe.github.io/bcn-transit-data/rodaliesGtfs.json',
+        sha256: sha256(rodaliesOut)
       }
     }
   };

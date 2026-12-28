@@ -1,9 +1,9 @@
 {
-  "version": "2026-12-27",
-  "generatedAt": "2026-12-27T23:50:21.351Z",
+  "version": "2026-12-28",
+  "generatedAt": "2026-12-28T08:55:56.837Z",
   "stale": false,
-  "lastGoodAt": "2026-12-27T23:50:21.351Z",
-  "attribution": "FGC (CC BY 4.0), TRAM, AMB (Llei 37/2007), TMB (condicions TMB Open Data), gencat.cat i ATM",
+  "lastGoodAt": "2026-12-28T08:55:56.837Z",
+  "attribution": "FGC (CC BY 4.0), TRAM, AMB (Llei 37/2007), TMB (condicions TMB Open Data), Renfe, gencat.cat i ATM",
   "sources": {
     "fgc": {
       "ok": true,
@@ -15,23 +15,31 @@
     "tram_tbx": {
       "ok": true,
       "status": 200,
-      "bytes": 534502,
+      "bytes": 534300,
       "stops": 86,
       "routes": 3
     },
     "tram_tbs": {
       "ok": true,
       "status": 200,
-      "bytes": 402159,
+      "bytes": 402157,
       "stops": 85,
       "routes": 3
     },
     "amb": {
       "ok": true,
       "status": 200,
-      "bytes": 8120011,
+      "bytes": 8119986,
       "stops": 4970,
       "routes": 140
+    },
+    "renfe": {
+      "ok": true,
+      "status": 200,
+      "bytes": 15598036,
+      "stops": 210,
+      "trips": 37963,
+      "calendars": 30
     }
   },
   "files": {
@@ -41,15 +49,19 @@
     },
     "stops.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/stops.json",
-      "sha256": "5ecbbc89c0aadbafb514454b7686e476431364c8d37c738a3e35a5f585fc31e7"
+      "sha256": "8b567f40e7ac804ef2721dda4879a2760cb2ff0aa0c81f90023e8876713bec42"
     },
     "lines.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/lines.json",
-      "sha256": "c825e7f519fe22f76a8f0a8aa28b9bc03eb0752bae2a9aa849fedbd201da83bc"
+      "sha256": "28248447033e1819cdd0608c27ba05d485f71cd14e139332e19effefa4275ca8"
     },
     "puntualitat.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/puntualitat.json",
       "sha256": "11be9ca62dac6d84763cddf97ce6209ee30fcd8a9f48ef217a5f3462eaf73eef"
+    },
+    "rodaliesGtfs.json": {
+      "url": "https://aitorsantafe.github.io/bcn-transit-data/rodaliesGtfs.json",
+      "sha256": "38455cff9ca7835da92d896e14c808b40bb95ccdc0009c1ea5da51e95589235a"
     }
   }
 }
