@@ -9,7 +9,9 @@
       "validFrom": "2026-01-01",
       "validUntil": "2027-12-31",
       "alternative": "Bus alternatiu",
-      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml",
+      "fromStopId": "renfe:78802",
+      "toStopId": "renfe:77102"
     },
     {
       "line": "R7",
@@ -18,7 +20,9 @@
       "validFrom": "2026-01-01",
       "validUntil": "2027-12-31",
       "alternative": "Utilitzar R4",
-      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml",
+      "fromStopId": "renfe:78802",
+      "toStopId": "renfe:78800"
     },
     {
       "line": "R7",
@@ -27,7 +31,9 @@
       "validFrom": "2026-01-01",
       "validUntil": "2027-12-31",
       "alternative": "Bus alternatiu",
-      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml",
+      "fromStopId": "renfe:78706",
+      "toStopId": "renfe:72503"
     },
     {
       "line": "R13",
@@ -36,7 +42,9 @@
       "validFrom": "2026-01-01",
       "validUntil": "2027-12-31",
       "alternative": "Bus alternatiu",
-      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml",
+      "fromStopId": "renfe:78400",
+      "toStopId": "renfe:73100"
     },
     {
       "line": "R14",
@@ -45,7 +53,9 @@
       "validFrom": "2026-01-01",
       "validUntil": "2027-12-31",
       "alternative": "Bus alternatiu",
-      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml",
+      "fromStopId": "renfe:78400",
+      "toStopId": "renfe:73100"
     },
     {
       "line": "R13",
@@ -54,7 +64,9 @@
       "validFrom": "2026-01-01",
       "validUntil": "2027-12-31",
       "alternative": "Bus alternatiu",
-      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml",
+      "fromStopId": "renfe:71600",
+      "toStopId": "renfe:71707"
     },
     {
       "line": "R14",
@@ -63,7 +75,9 @@
       "validFrom": "2026-01-01",
       "validUntil": "2027-12-31",
       "alternative": "Bus alternatiu",
-      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml",
+      "fromStopId": "renfe:71600",
+      "toStopId": "renfe:71707"
     },
     {
       "line": "RL4",
@@ -72,7 +86,9 @@
       "validFrom": "2026-01-01",
       "validUntil": "2027-12-31",
       "alternative": "Utilitzar R4",
-      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml"
+      "source": "https://www.gencat.cat/rodalies/incidencies_rodalies_rss_ca_ES.xml",
+      "fromStopId": "renfe:78600",
+      "toStopId": "renfe:78710"
     },
     {
       "line": "T5",
@@ -81,7 +97,9 @@
       "validFrom": "2026-10-01",
       "validUntil": "2027-06-21",
       "alternative": "Utilitzar T4",
-      "source": "https://www.atm.cat/w/ndp-final-2a-fase-gran-via"
+      "source": "https://www.atm.cat/w/ndp-final-2a-fase-gran-via",
+      "fromStopId": "tram:A_GLR1",
+      "toStopId": "tram:T_JAUM"
     },
     {
       "line": "T6",
@@ -90,7 +108,9 @@
       "validFrom": "2026-10-01",
       "validUntil": "2027-06-21",
       "alternative": "Utilitzar T4",
-      "source": "https://www.atm.cat/w/ndp-final-2a-fase-gran-via"
+      "source": "https://www.atm.cat/w/ndp-final-2a-fase-gran-via",
+      "fromStopId": "tram:A_GLR1",
+      "toStopId": "tram:T_JAUM"
     }
   ]
 }

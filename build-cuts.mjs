@@ -43,6 +43,33 @@ export function segKey(line, from, to) {
 
 const CUT_SIGNAL_RE = /(sense\s+servei|interromp(?:ut|uda)?|tall(?:at|ada)?|susp[eè]s|suspesa|bus\s+alternatiu|servei\s+alternatiu(?:\s+per\s+carretera|\s+en\s+bus)?|transport\s+alternatiu)/i;
 
+export function resolveStopId(lineCode, stationName, linesDoc, stopsDoc) {
+  const stopById = new Map((stopsDoc.stops || []).map((s) => [s.id, s]));
+  const target = normalizeText(stationName);
+  if (!target) return '';
+  const upper = String(lineCode || '').toUpperCase();
+  const variants = (linesDoc.lines || []).filter((l) => String(l.code || '').toUpperCase() === upper);
+  for (const v of variants) {
+    for (const sid of (v.stops || [])) {
+      const st = stopById.get(sid);
+      if (!st) continue;
+      const n = normalizeText(st.name);
+      if (n === target || (target.length >= 4 && (n.includes(target) || target.includes(n)))) {
+        return st.id;
+      }
+    }
+  }
+  const network = variants[0]?.network;
+  for (const st of (stopsDoc.stops || [])) {
+    if (network && st.network !== network) continue;
+    const n = normalizeText(st.name);
+    if (n === target || (target.length >= 4 && (n.includes(target) || target.includes(n)))) {
+      return st.id;
+    }
+  }
+  return '';
+}
+
 export function extractAlternative(text) {
   const t = String(text || '');
   if (/(servei\s+alternatiu\s+(?:per\s+carretera|en\s+bus)|bus\s+alternatiu|transport\s+alternatiu|autocar)/i.test(t)) {
@@ -105,12 +132,16 @@ export function analyzeNotice(notice, linesDoc, stopsDoc) {
     const stA = resolveOnVariants(candA);
     const stB = resolveOnVariants(candB);
     if (stA && stB && normalizeText(stA) !== normalizeText(stB)) {
+      const fromStopId = resolveStopId(code, stA, linesDoc, stopsDoc);
+      const toStopId = resolveStopId(code, stB, linesDoc, stopsDoc);
       return {
         status: 'cut',
         cut: {
           line: code,
           from: stA,
           to: stB,
+          fromStopId,
+          toStopId,
           alternative: extractAlternative(text),
           source: notice.sourceUrl,
           rawText: text.slice(0, 400)
@@ -184,6 +215,8 @@ export function evaluateCutsState({ existingSegments, detectedCuts, ambiguous, s
         line: a.line,
         from: a.from,
         to: a.to,
+        fromStopId: a.fromStopId || '',
+        toStopId: a.toStopId || '',
         validFrom: new Date().toISOString().slice(0, 10),
         validUntil: null,
         alternative: a.alternative || '',
@@ -353,6 +386,9 @@ async function main() {
     for (const a of evalResult.additions) {
       prLines.push(`- **${a.line}**: ${a.from} – ${a.to} (Alternativa: ${a.alternative || 'cap'})`);
       prLines.push(`  - Font: ${a.source}`);
+      if (!a.fromStopId || !a.toStopId) {
+        prLines.push(`  - Nota: parada sense ID al catàleg (fromStopId="${a.fromStopId || ''}", toStopId="${a.toStopId || ''}")`);
+      }
       prLines.push(`  - Text: ${a.rawText}`);
     }
     prLines.push('');
