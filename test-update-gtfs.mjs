@@ -139,4 +139,24 @@ const rodTest = buildRodaliesGtfsFromZip(fakeRodaliesZip);
 assert.deepEqual(rodTest.calendarDates.SVC_0.removed, ['20261225'], 'Rodalies must preserve removed holiday exception');
 assert.deepEqual(rodTest.calendarDates.SVC_1.added, ['20261225'], 'Rodalies must preserve added holiday exception');
 
+// Verify new routes are added and missing routes are marked inactive with routeChanges notice
+const routeSyncRes = regenerateFromFeeds(
+  [{
+    id: 'fgc_test',
+    network: 'fgc',
+    operator: 'FGC',
+    stops: [{ stop_id: 'S1', stop_code: 'S1', stop_name: 'Stop 1', stop_lat: '41.38', stop_lon: '2.17' }],
+    routes: [{ route_id: 'NEW1', route_short_name: 'L99', route_long_name: 'Nova Línia', route_color: '123456' }],
+    trips: [{ trip_id: 'T_NEW', route_id: 'NEW1' }],
+    stopTimes: [{ trip_id: 'T_NEW', stop_id: 'S1', stop_sequence: '1' }]
+  }],
+  { stops: [] },
+  { lines: [{ id: 'fgc-old1', network: 'fgc', code: 'OLD1', name: 'Antiga', color: '#000000', stops: [] }] },
+  '2026-12-29T10:00:00Z'
+);
+assert.ok(routeSyncRes.linesDoc.lines.some(l => l.code === 'L99' && l.operator === 'FGC' && l.stops.includes('fgc_test:S1')), 'New feed route must be added with network, operator, and stops');
+assert.ok(routeSyncRes.linesDoc.lines.some(l => l.code === 'OLD1' && l.inactive === true), 'Missing route must be marked inactive instead of deleted');
+assert.ok(routeSyncRes.routeChanges.added.includes('fgc:L99'), 'routeChanges.added must report fgc:L99');
+assert.ok(routeSyncRes.routeChanges.disappeared.includes('fgc:OLD1'), 'routeChanges.disappeared must report fgc:OLD1');
+
 console.log('PASS: test-update-gtfs.mjs verified stops.json, lines.json, sha256, TRAM <50m deduplication, tramSchedules, and Rodalies calendarDates!');

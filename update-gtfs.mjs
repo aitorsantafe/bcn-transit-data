@@ -458,8 +458,12 @@ export function regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLines
   };
 
   const routesByNetCode = new Map();
+  const feedNetworks = new Set();
   for (const feed of parsedFeeds) {
+    if (feed.network) feedNetworks.add(feed.network);
+    const feedStopIdByRaw = new Map();
     for (const st of feed.stops) {
+      const rawId = String(st.stop_id || '').trim();
       const code = String(st.stop_code || st.stop_id || '').trim();
       const name = String(st.stop_name || '').trim();
       const lat = Number(st.stop_lat);
@@ -476,6 +480,7 @@ export function regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLines
         cur.name = name;
         cur.lat = Number(lat.toFixed(6));
         cur.lon = Number(lon.toFixed(6));
+        if (rawId) feedStopIdByRaw.set(rawId, existingId);
       } else {
         const stablePrefix = feed.network === 'tram' ? 'tram' : feed.id;
         const newId = `${stablePrefix}:${code}`;
@@ -491,28 +496,90 @@ export function regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLines
           source: feed.id
         });
         stopsByCodeNet.set(`${feed.network}:${code.toUpperCase()}`, newId);
+        if (rawId) feedStopIdByRaw.set(rawId, newId);
+      }
+    }
+
+    // Build representative stop sequence per route_id if trips & stopTimes are available
+    const routeStopsByRouteId = new Map();
+    if (Array.isArray(feed.trips) && Array.isArray(feed.stopTimes) && feed.trips.length > 0 && feed.stopTimes.length > 0) {
+      const tripToRoute = new Map();
+      for (const tr of feed.trips) {
+        if (tr.trip_id && tr.route_id) tripToRoute.set(String(tr.trip_id).trim(), String(tr.route_id).trim());
+      }
+      const seqByTrip = new Map();
+      for (const st of feed.stopTimes) {
+        const tid = String(st.trip_id || '').trim();
+        if (!tripToRoute.has(tid)) continue;
+        const mappedStop = feedStopIdByRaw.get(String(st.stop_id || '').trim());
+        if (!mappedStop) continue;
+        if (!seqByTrip.has(tid)) seqByTrip.set(tid, []);
+        seqByTrip.get(tid).push({ seq: Number(st.stop_sequence || 0), stopId: mappedStop });
+      }
+      for (const [tid, list] of seqByTrip) {
+        list.sort((a, b) => a.seq - b.seq);
+        const rid = tripToRoute.get(tid);
+        const ids = list.map(x => x.stopId);
+        const prev = routeStopsByRouteId.get(rid);
+        if (!prev || ids.length > prev.length) {
+          routeStopsByRouteId.set(rid, ids);
+        }
       }
     }
 
     for (const rt of feed.routes) {
+      const routeId = String(rt.route_id || '').trim();
       const code = String(rt.route_short_name || rt.route_id || '').trim();
       if (!code) continue;
       const rawColor = String(rt.route_color || '').replace(/^#/, '').trim();
-      routesByNetCode.set(`${feed.network}:${code.toUpperCase()}`, {
+      const key = `${feed.network}:${code.toUpperCase()}`;
+      routesByNetCode.set(key, {
+        network: feed.network,
+        code,
         name: String(rt.route_long_name || code).trim(),
-        color: /^[0-9a-fA-F]{6}$/.test(rawColor) ? `#${rawColor.toUpperCase()}` : null
+        color: /^[0-9a-fA-F]{6}$/.test(rawColor) ? `#${rawColor.toUpperCase()}` : null,
+        operator: String(feed.operator || feed.id || feed.network).toUpperCase(),
+        stops: routeStopsByRouteId.get(routeId) || []
       });
     }
   }
 
+  const existingKeys = new Set();
+  const routeChanges = { added: [], disappeared: [] };
+
   const updatedLines = (existingLinesDoc.lines || []).map(line => {
-    const meta = routesByNetCode.get(`${line.network}:${String(line.code || '').toUpperCase()}`);
-    if (!meta) return { ...line };
-    return {
+    const key = `${line.network}:${String(line.code || '').toUpperCase()}`;
+    existingKeys.add(key);
+    const meta = routesByNetCode.get(key);
+    if (!meta) {
+      if (feedNetworks.has(line.network)) {
+        routeChanges.disappeared.push(key);
+        return { ...line, inactive: true };
+      }
+      return { ...line };
+    }
+    const next = {
       ...line,
       color: meta.color || line.color
     };
+    if (next.inactive) delete next.inactive;
+    return next;
   });
+
+  for (const [key, meta] of routesByNetCode) {
+    if (existingKeys.has(key)) continue;
+    routeChanges.added.push(key);
+    updatedLines.push({
+      id: `${meta.network}-${meta.code.toLowerCase()}`,
+      network: meta.network,
+      code: meta.code,
+      name: meta.name,
+      color: meta.color || '#64748B',
+      operator: meta.operator,
+      stops: meta.stops,
+      inactive: false
+    });
+  }
 
   return {
     stopsDoc: {
@@ -523,7 +590,8 @@ export function regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLines
       version,
       lines: updatedLines,
       interchangeGroups: existingLinesDoc.interchangeGroups || []
-    }
+    },
+    routeChanges
   };
 }
 
@@ -621,7 +689,7 @@ async function main() {
     return;
   }
 
-  const { stopsDoc, linesDoc } = regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLinesDoc, nowIso);
+  const { stopsDoc, linesDoc, routeChanges } = regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLinesDoc, nowIso);
   const stopsOut = Buffer.from(JSON.stringify(stopsDoc));
   const linesOut = Buffer.from(JSON.stringify(linesDoc));
   const rodaliesOut = Buffer.from(JSON.stringify(rodaliesGtfsDoc));
@@ -632,6 +700,14 @@ async function main() {
   fs.writeFileSync('tramSchedules.json', tramOut);
 
   const puntBuf = fs.existsSync('puntualitat.json') ? fs.readFileSync('puntualitat.json') : Buffer.from('{}');
+  const warnings = [];
+  if (routeChanges.added.length > 0) {
+    warnings.push(`Rutes noves detectades: ${routeChanges.added.join(', ')}`);
+  }
+  if (routeChanges.disappeared.length > 0) {
+    warnings.push(`Rutes marcades com a inactives: ${routeChanges.disappeared.join(', ')}`);
+  }
+
   const manifest = {
     version: nowIso.slice(0, 10),
     generatedAt: nowIso,
@@ -639,6 +715,8 @@ async function main() {
     lastGoodAt: nowIso,
     attribution: 'FGC (CC BY 4.0), TRAM, AMB (Llei 37/2007), TMB (condicions TMB Open Data), Renfe, gencat.cat i ATM',
     sources: sourceStatus,
+    routeChanges,
+    ...(warnings.length > 0 ? { warnings } : {}),
     files: {
       'affectedSegments.json': {
         url: 'https://aitorsantafe.github.io/bcn-transit-data/affectedSegments.json',
