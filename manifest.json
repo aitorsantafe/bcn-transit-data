@@ -1,6 +1,6 @@
 {
   "version": "2026-12-29",
-  "generatedAt": "2026-12-29T09:00:14.973Z",
+  "generatedAt": "2026-12-29T10:47:21.935Z",
   "stale": false,
   "lastGoodAt": "2026-12-28T12:54:06.430Z",
   "attribution": "FGC (CC BY 4.0), TRAM, AMB (Llei 37/2007), TMB (condicions TMB Open Data), Renfe, gencat.cat i ATM",
@@ -51,7 +51,7 @@
   "files": {
     "affectedSegments.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/affectedSegments.json",
-      "sha256": "b622e6db81d23bfff816985557cc029b9f1578529d40cf7a7f03221357815f8b"
+      "sha256": "e948efeab6c711c8d028f4525e9e1f61da1753d711d7182b6641413105d433ce"
     },
     "stops.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/stops.json",
