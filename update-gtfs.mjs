@@ -677,6 +677,180 @@ export function regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLines
   };
 }
 
+// Añadido a update-gtfs.mjs
+export const INTERURBAN_SOURCE = {
+  id: "gencat",
+  network: "interurban",
+  operator: "Generalitat de Catalunya",
+  url: "https://territori.gencat.cat/web/.content/home/serveis/visors-cartografia/bases-cartografiques/infraestructures-mobilitat/autobusos-interurbans/busos-interurbans-GTFS.zip",
+};
+
+const BCN_CENTER = [41.3874, 2.1686];
+export const INTERURBAN_RADIUS_KM = 30;
+
+function kmFromBcn(lat, lon) {
+  const dLat = (lat - BCN_CENTER[0]) * 111;
+  const dLon = (lon - BCN_CENTER[1]) * 83;
+  return Math.hypot(dLat, dLon);
+}
+
+function splitLines(text) {
+  return text.replace(/^\uFEFF/, "").split(/\r?\n/);
+}
+
+export function buildInterurbanFromZip(buffer, radiusKm = INTERURBAN_RADIUS_KM) {
+  const files = extractZipFiles(buffer, ["routes.txt", "stops.txt", "trips.txt", "stop_times.txt"]);
+  for (const name of ["routes.txt", "stops.txt", "trips.txt", "stop_times.txt"]) {
+    if (!files[name]) throw new Error(`gencat GTFS missing ${name}`);
+  }
+  const trimRow = (row) => { const out = {}; for (const [k, v] of Object.entries(row)) out[k.trim()] = String(v ?? "").trim(); return out; };
+
+  // 1. Parades
+  const stopsById = new Map();
+  const nearStops = new Set();
+  for (const s of parseCsv(files["stops.txt"]).map(trimRow)) {
+    const lat = Number(s.stop_lat), lon = Number(s.stop_lon);
+    if (!s.stop_id || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    stopsById.set(s.stop_id, { id: s.stop_id, name: s.stop_name || s.stop_id, lat, lon });
+    if (kmFromBcn(lat, lon) <= radiusKm) nearStops.add(s.stop_id);
+  }
+
+  // 2. Rutes i viatges
+  const routeMeta = new Map();
+  for (const r of parseCsv(files["routes.txt"]).map(trimRow)) {
+    if (!r.route_id) continue;
+    const m = /^\(([^)]+)\)/.exec(r.route_long_name || "");
+    const code = (m ? m[1] : (r.route_short_name || "")).trim();
+    if (!code) continue;
+    routeMeta.set(r.route_id, {
+      code,
+      name: (r.route_long_name || code).replace(/^\([^)]+\)\s*/, "").trim() || code,
+      color: /^[0-9A-Fa-f]{6}$/.test(r.route_color || "") ? `#${r.route_color.toUpperCase()}` : null,
+    });
+  }
+  const tripInfo = new Map();
+  for (const t of parseCsv(files["trips.txt"]).map(trimRow)) {
+    if (!t.trip_id || !t.route_id) continue;
+    tripInfo.set(t.trip_id, { routeId: t.route_id, dir: t.direction_id === "1" ? 1 : 0 });
+  }
+
+  // 3. Primera passada per stop_times: quines rutes toquen una parada propera
+  const stLines = splitLines(files["stop_times.txt"]);
+  const stHeaders = (stLines[0] || "").split(",").map((h) => h.trim());
+  const iTrip = stHeaders.indexOf("trip_id");
+  const iStop = stHeaders.indexOf("stop_id");
+  const iSeq = stHeaders.indexOf("stop_sequence");
+  const iDep = stHeaders.indexOf("departure_time");
+  const iArr = stHeaders.indexOf("arrival_time");
+  if ([iTrip, iStop, iSeq].some((i) => i < 0)) throw new Error("gencat stop_times missing columns");
+
+  const selectedRoutes = new Set();
+  for (let i = 1; i < stLines.length; i++) {
+    const cols = stLines[i].split(",");
+    if (!nearStops.has((cols[iStop] || "").trim())) continue;
+    const info = tripInfo.get((cols[iTrip] || "").trim());
+    if (info) selectedRoutes.add(info.routeId);
+  }
+
+  // 4. Segona passada: seqüència de parades per ruta i horaris per direcció
+  const routeStopSeq = new Map();
+  const departuresByRouteDir = new Map();
+  const tripFirstMin = new Map();
+  const toMin = (hms) => {
+    const m = /^(\d{1,2}):(\d{2})/.exec(hms || "");
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  for (let i = 1; i < stLines.length; i++) {
+    const cols = stLines[i].split(",");
+    const tripId = (cols[iTrip] || "").trim();
+    const info = tripInfo.get(tripId);
+    if (!info || !selectedRoutes.has(info.routeId)) continue;
+    const stopId = (cols[iStop] || "").trim();
+    const seq = Number((cols[iSeq] || "0").trim());
+    const min = toMin(cols[iDep] || cols[iArr]);
+    if (!routeStopSeq.has(info.routeId)) routeStopSeq.set(info.routeId, new Map());
+    const seqMap = routeStopSeq.get(info.routeId);
+    if (!seqMap.has(tripId)) seqMap.set(tripId, []);
+    seqMap.get(tripId).push({ seq, stopId });
+    if (min !== null) {
+      // sortida = hora de la parada amb la seqüència més baixa de cada viatge
+      const prev = tripFirstMin.get(tripId);
+      if (!prev || seq < prev.seq) tripFirstMin.set(tripId, { seq, min, key: `${info.routeId}:${info.dir}` });
+    }
+  }
+
+  for (const { min, key } of tripFirstMin.values()) {
+    if (!departuresByRouteDir.has(key)) departuresByRouteDir.set(key, []);
+    departuresByRouteDir.get(key).push(min);
+  }
+
+  const lines = [];
+  const usedStops = new Set();
+  const summary = [];
+  for (const routeId of selectedRoutes) {
+    const meta = routeMeta.get(routeId);
+    if (!meta) continue;
+    const trips = routeStopSeq.get(routeId);
+    if (!trips || trips.size === 0) continue;
+    let best = [];
+    for (const seq of trips.values()) if (seq.length > best.length) best = seq;
+    best.sort((a, b) => a.seq - b.seq);
+    const stopIds = best.map((s) => s.stopId).filter((id) => stopsById.has(id));
+    if (stopIds.length < 2) continue;
+    for (const id of stopIds) usedStops.add(id);
+    lines.push({
+      code: meta.code,
+      variant: "0",
+      network: INTERURBAN_SOURCE.network,
+      operator: INTERURBAN_SOURCE.operator,
+      name: meta.name,
+      color: meta.color || "#c8102e",
+      source: INTERURBAN_SOURCE.id,
+      stops: stopIds,
+    });
+    for (const dir of [0, 1]) {
+      const deps = (departuresByRouteDir.get(`${routeId}:${dir}`) || []).sort((a, b) => a - b);
+      if (!deps.length) continue;
+      summary.push({
+        code: meta.code,
+        dir,
+        first: deps[0],
+        last: deps[deps.length - 1],
+        trips: deps.length,
+        headway: deps.length > 1 ? Math.round((deps[deps.length - 1] - deps[0]) / (deps.length - 1)) : 0,
+      });
+    }
+  }
+
+  // 5. Parades finals
+  const stops = [];
+  for (const id of usedStops) {
+    const s = stopsById.get(id);
+    stops.push({
+      id: `gencat:${id}`,
+      network: INTERURBAN_SOURCE.network,
+      code: id,
+      name: s.name,
+      lat: Number(s.lat.toFixed(6)),
+      lon: Number(s.lon.toFixed(6)),
+      lines: [],
+      parentStation: null,
+      source: INTERURBAN_SOURCE.id,
+    });
+  }
+  // omplim lines de cada parada
+  const stopById2 = new Map(stops.map((s) => [s.id, s]));
+  for (const line of lines) {
+    for (const sid of line.stops) {
+      const st = stopById2.get(`gencat:${sid}`);
+      if (st && !st.lines.includes(line.code)) st.lines.push(line.code);
+    }
+  }
+  for (const st of stops) st.lines.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+
+  return { lines, stops, summary, version: new Date().toISOString().slice(0, 10) };
+}
+
 async function main() {
   const prevManifest = fs.existsSync('manifest.json')
     ? JSON.parse(fs.readFileSync('manifest.json', 'utf8'))
@@ -757,6 +931,28 @@ async function main() {
     }
   }
 
+  // Interurbans de la Generalitat: xarxa pròpia. Si falla, no atura la resta del catàleg.
+  let interurbanDoc = null;
+  try {
+    const iRes = await fetch(INTERURBAN_SOURCE.url, {
+      headers: { "User-Agent": "bcn-transit-data/1.0" },
+    });
+    if (!iRes.ok) {
+      sourceStatus.interurban = { ok: false, status: iRes.status };
+    } else {
+      const iBuf = Buffer.from(await iRes.arrayBuffer());
+      interurbanDoc = buildInterurbanFromZip(iBuf);
+      sourceStatus.interurban = {
+        ok: true,
+        status: iRes.status,
+        lines: interurbanDoc.lines.length,
+        stops: interurbanDoc.stops.length,
+      };
+    }
+  } catch (err) {
+    sourceStatus.interurban = { ok: false, error: err.message };
+  }
+
   const nowIso = new Date().toISOString();
   if (hasFailure) {
     const staleManifest = {
@@ -778,14 +974,38 @@ async function main() {
     const changedTramStops = applyTramStopLines(stopsDoc, tramStopLines);
     if (changedTramStops > 0) console.log(`TRAM: linies actualitzades a ${changedTramStops} parades`);
   }
+  if (interurbanDoc) {
+    const lineKeys = new Set(linesDoc.lines.map((l) => `${l.network}:${String(l.code).toUpperCase()}`));
+    for (const line of interurbanDoc.lines) {
+      const key = `interurban:${line.code.toUpperCase()}`;
+      if (!lineKeys.has(key)) {
+        linesDoc.lines.push(line);
+        lineKeys.add(key);
+      }
+    }
+    const stopIds = new Set(stopsDoc.stops.map((s) => s.id));
+    for (const stop of interurbanDoc.stops) {
+      if (!stopIds.has(stop.id)) {
+        stopsDoc.stops.push(stop);
+        stopIds.add(stop.id);
+      }
+    }
+  }
   const stopsOut = Buffer.from(JSON.stringify(stopsDoc));
   const linesOut = Buffer.from(JSON.stringify(linesDoc));
   const rodaliesOut = Buffer.from(JSON.stringify(rodaliesGtfsDoc));
   const tramOut = Buffer.from(JSON.stringify(tramSchedulesDoc));
+  const interurbanSummaryOut = Buffer.from(JSON.stringify({
+    version: nowIso.slice(0, 10),
+    source: "Generalitat de Catalunya. Departament de Territori, Habitatge i Transició Ecològica",
+    licence: "Llicència oberta d'ús d'informació - Catalunya",
+    summary: interurbanDoc ? interurbanDoc.summary : [],
+  }));
   fs.writeFileSync('stops.json', stopsOut);
   fs.writeFileSync('lines.json', linesOut);
   fs.writeFileSync('rodaliesGtfs.json', rodaliesOut);
   fs.writeFileSync('tramSchedules.json', tramOut);
+  fs.writeFileSync('interurbanSummary.json', interurbanSummaryOut);
 
   const puntBuf = fs.existsSync('puntualitat.json') ? fs.readFileSync('puntualitat.json') : Buffer.from('{}');
   const warnings = [];
@@ -829,6 +1049,10 @@ async function main() {
       'tramSchedules.json': {
         url: 'https://aitorsantafe.github.io/bcn-transit-data/tramSchedules.json',
         sha256: sha256(tramOut)
+      },
+      'interurbanSummary.json': {
+        url: 'https://aitorsantafe.github.io/bcn-transit-data/interurbanSummary.json',
+        sha256: sha256(interurbanSummaryOut)
       }
     }
   };
