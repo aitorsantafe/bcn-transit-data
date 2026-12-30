@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-29",
-  "generatedAt": "2026-12-29T12:08:38.231Z",
+  "version": "2026-12-30",
+  "generatedAt": "2026-12-30T11:39:21.919Z",
   "stale": false,
-  "lastGoodAt": "2026-12-29T12:08:38.231Z",
+  "lastGoodAt": "2026-12-30T11:39:21.919Z",
   "attribution": "FGC (CC BY 4.0), TRAM, AMB (Llei 37/2007), TMB (condicions TMB Open Data), Renfe, gencat.cat i ATM",
   "sources": {
     "fgc": {
@@ -22,14 +22,14 @@
     "tram_tbs": {
       "ok": true,
       "status": 200,
-      "bytes": 402159,
+      "bytes": 402155,
       "stops": 85,
       "routes": 3
     },
     "amb": {
       "ok": true,
       "status": 200,
-      "bytes": 8124583,
+      "bytes": 8124558,
       "stops": 4970,
       "routes": 140
     },
@@ -49,14 +49,7 @@
     }
   },
   "routeChanges": {
-    "added": [
-      "fgc:MM",
-      "fgc:FV",
-      "fgc:RL1",
-      "fgc:RL2",
-      "fgc:L1",
-      "fgc:BUSBV"
-    ],
+    "added": [],
     "disappeared": [
       "bus:D20",
       "bus:D20",
@@ -267,7 +260,6 @@
     ]
   },
   "warnings": [
-    "Rutes noves detectades: fgc:MM, fgc:FV, fgc:RL1, fgc:RL2, fgc:L1, fgc:BUSBV",
     "Rutes marcades com a inactives: bus:D20, bus:D20, bus:D40, bus:D40, bus:D50, bus:D50, bus:H2, bus:H2, bus:H4, bus:H4, bus:H6, bus:H6, bus:H8, bus:H8, bus:H10, bus:H10, bus:H12, bus:H12, bus:H14, bus:H14, bus:H16, bus:H16, bus:V1, bus:V1, bus:V3, bus:V3, bus:V5, bus:V5, bus:V7, bus:V7, bus:V9, bus:V9, bus:V11, bus:V11, bus:V13, bus:V13, bus:V15, bus:V15, bus:V17, bus:V17, bus:V19, bus:V19, bus:V21, bus:V21, bus:V23, bus:V23, bus:V25, bus:V25, bus:V27, bus:V27, bus:V29, bus:V29, bus:V31, bus:V31, bus:V33, bus:V33, bus:X1, bus:X1, bus:X2, bus:X2, bus:X3, bus:X3, bus:6, bus:6, bus:7, bus:7, bus:13, bus:13, bus:19, bus:19, bus:21, bus:21, bus:22, bus:22, bus:23, bus:23, bus:24, bus:24, bus:27, bus:27, bus:33, bus:33, bus:34, bus:34, bus:39, bus:39, bus:46, bus:46, bus:47, bus:47, bus:52, bus:52, bus:54, bus:54, bus:55, bus:55, bus:59, bus:59, bus:60, bus:60, bus:62, bus:62, bus:63, bus:63, bus:65, bus:65, bus:67, bus:67, bus:68, bus:68, bus:70, bus:70, bus:76, bus:76, bus:78, bus:78, bus:91, bus:91, bus:94, bus:94, bus:95, bus:95, bus:96, bus:96, bus:97, bus:97, bus:102, bus:102, bus:104, bus:104, bus:107, bus:107, bus:109, bus:109, bus:112, bus:112, bus:113, bus:113, bus:114, bus:114, bus:115, bus:115, bus:117, bus:117, bus:118, bus:118, bus:119, bus:119, bus:120, bus:120, bus:121, bus:121, bus:122, bus:122, bus:123, bus:123, bus:124, bus:124, bus:125, bus:125, bus:126, bus:126, bus:127, bus:127, bus:128, bus:128, bus:129, bus:129, bus:130, bus:130, bus:131, bus:131, bus:132, bus:132, bus:133, bus:133, bus:134, bus:134, bus:136, bus:136, bus:137, bus:137, bus:138, bus:138, bus:141, bus:141, bus:150, bus:150, bus:157, bus:157, bus:175, bus:175, bus:180, bus:180, bus:182, bus:182, bus:183, bus:183, bus:185, bus:185, bus:191, bus:191, bus:192, bus:192, bus:196, bus:196"
   ],
   "files": {
@@ -277,11 +269,11 @@
     },
     "stops.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/stops.json",
-      "sha256": "f9c793aed339bdad192be2c9bfe5a0939acdd074c1abdd35c3fe21a22fcba923"
+      "sha256": "1703ff507e75d5ac67f74c046b5dd2bc67433a756f339c77f6326c3220ad5817"
     },
     "lines.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/lines.json",
-      "sha256": "d534bc95396480da906742757e139a318dbcee6733a4df98db7e49021e7dd1e9"
+      "sha256": "aef3ca32939643d413776d2da15faeafb3caeea59df51a5dde7b046a485d52a6"
     },
     "puntualitat.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/puntualitat.json",
@@ -293,7 +285,7 @@
     },
     "tramSchedules.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/tramSchedules.json",
-      "sha256": "6972080b6f634e20eeb81249d804385286eb0aaefadd90de9a10237a728759fc"
+      "sha256": "19851bcd91427dd6c62aaf52bdb80eb02e74953b16f2b680fb4109791d1c62ed"
     }
   }
 }
