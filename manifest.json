@@ -1,8 +1,8 @@
 {
   "version": "2026-12-30",
-  "generatedAt": "2026-12-30T23:55:11.507Z",
+  "generatedAt": "2026-12-30T23:56:03.247Z",
   "stale": false,
-  "lastGoodAt": "2026-12-30T23:55:11.507Z",
+  "lastGoodAt": "2026-12-30T23:56:03.247Z",
   "attribution": "FGC (CC BY 4.0), TRAM, AMB (Llei 37/2007), TMB (condicions TMB Open Data), Renfe, gencat.cat i ATM",
   "sources": {
     "fgc": {
@@ -271,7 +271,7 @@
   "files": {
     "affectedSegments.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/affectedSegments.json",
-      "sha256": "b230ebf5aaa656acbef77555994ebb9c186c0d3547a1bf08a40ae6401326acad"
+      "sha256": "e948efeab6c711c8d028f4525e9e1f61da1753d711d7182b6641413105d433ce"
     },
     "stops.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/stops.json",
@@ -283,7 +283,7 @@
     },
     "puntualitat.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/puntualitat.json",
-      "sha256": "0052400b62b3883d6c1138cf1d0a5d6d3d0bf6d18cff7b5e7c0a74705a6cb34c"
+      "sha256": "11be9ca62dac6d84763cddf97ce6209ee30fcd8a9f48ef217a5f3462eaf73eef"
     },
     "rodaliesGtfs.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/rodaliesGtfs.json",
