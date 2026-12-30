@@ -1,15 +1,15 @@
 {
-  "updatedAt": "2026-12-29T14:50:07.586Z",
+  "updatedAt": "2026-12-30T13:57:05.120Z",
   "missingRuns": {
-    "R3|fabra i puig|la garriga": 2,
-    "R7|fabra i puig|montcada bifurcacio": 2,
-    "R7|cerdanyola del valles|cerdanyola universitat": 2,
-    "R13|la plana picamoixons|lleida pirineus": 2,
-    "R14|la plana picamoixons|lleida pirineus": 2,
-    "R13|el prat|sant vicenc de calders": 2,
-    "R14|el prat|sant vicenc de calders": 2,
-    "RL4|manresa|terrassa estacio del nord": 2,
-    "T5|can jaumandreu|glories": 2,
-    "T6|can jaumandreu|glories": 2
+    "R3|fabra i puig|la garriga": 3,
+    "R7|fabra i puig|montcada bifurcacio": 3,
+    "R7|cerdanyola del valles|cerdanyola universitat": 3,
+    "R13|la plana picamoixons|lleida pirineus": 3,
+    "R14|la plana picamoixons|lleida pirineus": 3,
+    "R13|el prat|sant vicenc de calders": 3,
+    "R14|el prat|sant vicenc de calders": 3,
+    "RL4|manresa|terrassa estacio del nord": 3,
+    "T5|can jaumandreu|glories": 3,
+    "T6|can jaumandreu|glories": 3
   }
 }
