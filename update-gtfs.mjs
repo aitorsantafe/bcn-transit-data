@@ -322,6 +322,88 @@ export function buildTramSchedulesFromZips(buffers) {
   return { stops, coords, calendar, calendarDates, trips };
 }
 
+/**
+ * Linies de TRAM que passen per cada parada, calculades del GTFS.
+ * Retorna Map<stop_code, Set<lineCode>>, per exemple 'A_GLR1' -> {T4,T5}.
+ * Agrupa per estacio pare (parent_station): les linies de qualsevol andana
+ * compten com a linies de la parada.
+ */
+export function buildTramStopLinesFromZips(buffers) {
+  const trimRow = (row) => {
+    const out = {};
+    for (const [k, v] of Object.entries(row)) out[k.trim()] = String(v ?? '').trim();
+    return out;
+  };
+  const linesByCode = new Map();
+  for (const buf of buffers) {
+    const files = extractZipFiles(buf, ['routes.txt', 'stops.txt', 'trips.txt', 'stop_times.txt']);
+    if (!files['routes.txt'] || !files['stops.txt'] || !files['trips.txt'] || !files['stop_times.txt']) continue;
+
+    const lineByRouteId = new Map();
+    for (const r of parseCsv(files['routes.txt']).map(trimRow)) {
+      const shortName = String(r.route_short_name || '').toUpperCase();
+      if (r.route_id && /^T\d+$/.test(shortName)) lineByRouteId.set(r.route_id, shortName);
+    }
+    if (lineByRouteId.size === 0) continue;
+
+    const lineByTripId = new Map();
+    for (const t of parseCsv(files['trips.txt']).map(trimRow)) {
+      const line = lineByRouteId.get(t.route_id);
+      if (line && t.trip_id) lineByTripId.set(t.trip_id, line);
+    }
+
+    const codeByStopId = new Map();
+    const keyByStopId = new Map();
+    for (const s of parseCsv(files['stops.txt']).map(trimRow)) {
+      if (!s.stop_id) continue;
+      codeByStopId.set(s.stop_id, String(s.stop_code || '').toUpperCase());
+      keyByStopId.set(s.stop_id, s.parent_station || s.stop_id);
+    }
+
+    const linesByKey = new Map();
+    const stLines = files['stop_times.txt'].replace(/^\uFEFF/, '').split(/\r?\n/);
+    const stHeaders = (stLines[0] || '').split(',').map(h => h.trim());
+    const iTrip = stHeaders.indexOf('trip_id');
+    const iStop = stHeaders.indexOf('stop_id');
+    if (iTrip < 0 || iStop < 0) continue;
+    for (let i = 1; i < stLines.length; i++) {
+      const cols = stLines[i].split(',');
+      const line = lineByTripId.get((cols[iTrip] || '').trim());
+      if (!line) continue;
+      const key = keyByStopId.get((cols[iStop] || '').trim());
+      if (!key) continue;
+      if (!linesByKey.has(key)) linesByKey.set(key, new Set());
+      linesByKey.get(key).add(line);
+    }
+
+    for (const [stopId, key] of keyByStopId) {
+      const code = codeByStopId.get(stopId);
+      const set = linesByKey.get(key);
+      if (!code || !set || set.size === 0) continue;
+      if (!linesByCode.has(code)) linesByCode.set(code, new Set());
+      const target = linesByCode.get(code);
+      for (const line of set) target.add(line);
+    }
+  }
+  return linesByCode;
+}
+
+/** Aplica les linies calculades a les parades de TRAM de stops.json. Retorna quantes n'ha canviat. */
+export function applyTramStopLines(stopsDoc, linesByCode) {
+  let changed = 0;
+  for (const stop of stopsDoc.stops || []) {
+    if (stop.network !== 'tram') continue;
+    const codes = linesByCode.get(String(stop.code || '').toUpperCase());
+    if (!codes || codes.size === 0) continue;
+    const next = [...codes].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    const prev = Array.isArray(stop.lines) ? stop.lines : [];
+    if (next.length === prev.length && next.every((v, i) => v === prev[i])) continue;
+    stop.lines = next;
+    changed += 1;
+  }
+  return changed;
+}
+
 // Minimal pure-JS ZIP reader using Node built-in zlib (no external deps)
 export function extractZipFiles(buffer, wantedNames) {
   const wanted = new Set(wantedNames.map(n => n.toLowerCase()));
@@ -658,9 +740,11 @@ async function main() {
   }
 
   let tramSchedulesDoc = null;
+  let tramStopLines = null;
   if (!hasFailure && tramZipBuffers.length > 0) {
     try {
       tramSchedulesDoc = buildTramSchedulesFromZips(tramZipBuffers);
+      tramStopLines = buildTramStopLinesFromZips(tramZipBuffers);
       sourceStatus.tramSchedules = {
         ok: true,
         stops: tramSchedulesDoc.stops.length,
@@ -690,6 +774,10 @@ async function main() {
   }
 
   const { stopsDoc, linesDoc, routeChanges } = regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLinesDoc, nowIso);
+  if (tramStopLines && tramStopLines.size > 0) {
+    const changedTramStops = applyTramStopLines(stopsDoc, tramStopLines);
+    if (changedTramStops > 0) console.log(`TRAM: linies actualitzades a ${changedTramStops} parades`);
+  }
   const stopsOut = Buffer.from(JSON.stringify(stopsDoc));
   const linesOut = Buffer.from(JSON.stringify(linesDoc));
   const rodaliesOut = Buffer.from(JSON.stringify(rodaliesGtfsDoc));
