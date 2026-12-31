@@ -621,6 +621,7 @@ export function regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLines
         name: String(rt.route_long_name || code).trim(),
         color: /^[0-9a-fA-F]{6}$/.test(rawColor) ? `#${rawColor.toUpperCase()}` : null,
         operator: String(feed.operator || feed.id || feed.network).toUpperCase(),
+        source: feed.id,
         stops: routeStopsByRouteId.get(routeId) || []
       });
     }
@@ -658,9 +659,19 @@ export function regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLines
       name: meta.name,
       color: meta.color || '#64748B',
       operator: meta.operator,
+      source: meta.source || meta.network,
       stops: meta.stops,
       inactive: false
     });
+  }
+
+  // Cap línia pot sortir del catàleg sense els camps que el client (iOS) declara obligatoris:
+  // si en falta un, el client rebutja el catàleg SENCER i es queda amb el vell.
+  const sourceByNetwork = new Map(GTFS_SOURCES.map((s) => [s.network, s.id]));
+  for (const line of updatedLines) {
+    if (typeof line.source !== 'string' || line.source.trim() === '') {
+      line.source = sourceByNetwork.get(line.network) || line.network;
+    }
   }
 
   return {
@@ -991,6 +1002,29 @@ async function main() {
       }
     }
   }
+  // Guard: no publiquem cap catàleg que el client no pugui desxifrar.
+  const REQUIRED_LINE_FIELDS = ['code', 'network', 'name', 'color', 'operator', 'source'];
+  const invalidLines = linesDoc.lines.filter((l) =>
+    REQUIRED_LINE_FIELDS.some((f) => typeof l[f] !== 'string' || l[f].trim() === '')
+  );
+  if (invalidLines.length > 0) {
+    console.error(
+      'Catàleg de línies invàlid: camps obligatoris absents a',
+      invalidLines.length,
+      'línies',
+      invalidLines.slice(0, 8).map((l) => `${l.network}:${l.code}`)
+    );
+    fs.writeFileSync('manifest.json', JSON.stringify({
+      ...prevManifest,
+      generatedAt: nowIso,
+      stale: true,
+      lastGoodAt: prevManifest.lastGoodAt || prevManifest.generatedAt || nowIso,
+      sources: sourceStatus
+    }, null, 2) + '\n');
+    process.exitCode = 1;
+    return;
+  }
+
   const stopsOut = Buffer.from(JSON.stringify(stopsDoc));
   const linesOut = Buffer.from(JSON.stringify(linesDoc));
   const rodaliesOut = Buffer.from(JSON.stringify(rodaliesGtfsDoc));
