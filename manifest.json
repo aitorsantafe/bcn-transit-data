@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-30",
-  "generatedAt": "2026-12-30T23:56:03.247Z",
+  "version": "2026-12-31",
+  "generatedAt": "2026-12-31T10:53:17.059Z",
   "stale": false,
-  "lastGoodAt": "2026-12-30T23:56:03.247Z",
+  "lastGoodAt": "2026-12-31T10:53:17.059Z",
   "attribution": "FGC (CC BY 4.0), TRAM, AMB (Llei 37/2007), TMB (condicions TMB Open Data), Renfe, gencat.cat i ATM",
   "sources": {
     "fgc": {
@@ -15,22 +15,22 @@
     "tram_tbx": {
       "ok": true,
       "status": 200,
-      "bytes": 534300,
+      "bytes": 533614,
       "stops": 86,
       "routes": 3
     },
     "tram_tbs": {
       "ok": true,
       "status": 200,
-      "bytes": 402155,
+      "bytes": 340192,
       "stops": 85,
       "routes": 3
     },
     "amb": {
       "ok": true,
       "status": 200,
-      "bytes": 8124558,
-      "stops": 4970,
+      "bytes": 8165109,
+      "stops": 4968,
       "routes": 140
     },
     "renfe": {
@@ -44,8 +44,8 @@
     "tramSchedules": {
       "ok": true,
       "stops": 113,
-      "trips": 7664,
-      "calendarDates": 15
+      "trips": 6885,
+      "calendarDates": 14
     },
     "interurban": {
       "ok": true,
@@ -275,11 +275,11 @@
     },
     "stops.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/stops.json",
-      "sha256": "8c63d0bf6668f56fdbbd9158df0f2f1d13c2cf95639cddad9ee3301a073f7422"
+      "sha256": "3f69632c583c6b863ecf1fb37da4cd5203b12622821912e9f07d4079a1853dab"
     },
     "lines.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/lines.json",
-      "sha256": "f50291af0abd0afdf955c67ed7ef682e6f5a8f04bad4258ef2c0015f3ae5776c"
+      "sha256": "a4215fa495a3799a0223a776e7a7127ba83efbc317c81a3695054b94194c64f3"
     },
     "puntualitat.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/puntualitat.json",
@@ -291,11 +291,11 @@
     },
     "tramSchedules.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/tramSchedules.json",
-      "sha256": "19851bcd91427dd6c62aaf52bdb80eb02e74953b16f2b680fb4109791d1c62ed"
+      "sha256": "53218eae35c9c650fbc14a6195e5f147affaec7183143ffdd1f4432a98efad1d"
     },
     "interurbanSummary.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/interurbanSummary.json",
-      "sha256": "ddacec83a4284730e074a15b219a887c001385e119c8f8dae7760efd311d8510"
+      "sha256": "86cc22826a17b379a0fb1b346cee19da89f8326efc1c465e10f46245a9b3c628"
     }
   }
 }
