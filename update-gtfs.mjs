@@ -627,6 +627,16 @@ export function regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLines
     }
   }
 
+  // TRAM: el GTFS només publica un patró per línia (el més llarg) i, amb el tall de la Gran Via,
+  // la T5 es queda sense el tram Glòries–Ciutadella. Aquestes llistes manades restitueixen el
+  // recorregut complet; el tall ja ve declarat a affectedSegments.json i el client no el creua.
+  const TRAM_STOP_OVERRIDES = {
+    'tram:T5': {
+      stops: ['tram:A_GORG', 'tram:T_SROC', 'tram:T_NKNS', 'tram:T_JOAN', 'tram:T_CATA', 'tram:T_PARC', 'tram:T_ALFS', 'tram:T_BSOS', 'tram:T_MRTI', 'tram:T_ESPR', 'tram:T_JAUM', 'tram:A_GLR1', 'tram:205', 'tram:204', 'tram:203', 'tram:202'],
+      durations: [2, 1, 2, 2, 1, 1, 2, 1, 1, 1, 3, 2, 1, 2, 1],
+    },
+  };
+
   const existingKeys = new Set();
   const routeChanges = { added: [], disappeared: [] };
 
@@ -645,6 +655,11 @@ export function regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLines
       ...line,
       color: meta.color || line.color
     };
+    const override = TRAM_STOP_OVERRIDES[key];
+    if (override) {
+      next.stops = override.stops;
+      next.durations = override.durations;
+    }
     if (next.inactive) delete next.inactive;
     return next;
   });
@@ -660,7 +675,8 @@ export function regenerateFromFeeds(parsedFeeds, existingStopsDoc, existingLines
       color: meta.color || '#64748B',
       operator: meta.operator,
       source: meta.source || meta.network,
-      stops: meta.stops,
+      stops: TRAM_STOP_OVERRIDES[key]?.stops || meta.stops,
+      ...(TRAM_STOP_OVERRIDES[key] ? { durations: TRAM_STOP_OVERRIDES[key].durations } : {}),
       inactive: false
     });
   }
