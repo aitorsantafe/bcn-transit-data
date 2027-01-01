@@ -878,6 +878,31 @@ export function buildInterurbanFromZip(buffer, radiusKm = INTERURBAN_RADIUS_KM) 
   return { lines, stops, summary, version: new Date().toISOString().slice(0, 10) };
 }
 
+// Una entrada per línia (xarxa + codi). Ens quedem el recorregut amb més parades, que és el que
+// el client ja fa servir, i guardem els altres a `variants` per no perdre cap recorregut.
+export function dedupeLines(lines) {
+  const best = new Map();
+  const order = [];
+  for (const line of lines) {
+    const key = `${String(line.network || '').toLowerCase()}:${String(line.code || '').toUpperCase()}`;
+    const current = best.get(key);
+    if (!current) {
+      order.push(key);
+      best.set(key, { ...line });
+      continue;
+    }
+    const currentLen = (current.stops || []).length;
+    const newLen = (line.stops || []).length;
+    const winner = newLen > currentLen ? { ...line } : current;
+    const loser = newLen > currentLen ? current : line;
+    const variants = [...(winner.variants || [])];
+    variants.push({ stops: loser.stops || [], durations: loser.durations || [] });
+    winner.variants = variants;
+    best.set(key, winner);
+  }
+  return order.map((k) => best.get(k));
+}
+
 async function main() {
   const prevManifest = fs.existsSync('manifest.json')
     ? JSON.parse(fs.readFileSync('manifest.json', 'utf8'))
@@ -1019,6 +1044,7 @@ async function main() {
     }
   }
   // Guard: no publiquem cap catàleg que el client no pugui desxifrar.
+  linesDoc.lines = dedupeLines(linesDoc.lines);
   const REQUIRED_LINE_FIELDS = ['code', 'network', 'name', 'color', 'operator', 'source'];
   const invalidLines = linesDoc.lines.filter((l) =>
     REQUIRED_LINE_FIELDS.some((f) => typeof l[f] !== 'string' || l[f].trim() === '')
