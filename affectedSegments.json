@@ -96,7 +96,7 @@
       "to": "Can Jaumandreu",
       "validFrom": "2026-10-01",
       "validUntil": "2027-06-21",
-      "alternative": "Utilitzar T4",
+      "alternative": "L4 fins a Besòs + T4, o H12/N2",
       "source": "https://www.atm.cat/w/ndp-final-2a-fase-gran-via",
       "fromStopId": "tram:A_GLR1",
       "toStopId": "tram:T_JAUM"
@@ -107,7 +107,7 @@
       "to": "Can Jaumandreu",
       "validFrom": "2026-10-01",
       "validUntil": "2027-06-21",
-      "alternative": "Utilitzar T4",
+      "alternative": "L4 fins a Besòs + T4, o H12/N2",
       "source": "https://www.atm.cat/w/ndp-final-2a-fase-gran-via",
       "fromStopId": "tram:A_GLR1",
       "toStopId": "tram:T_JAUM"

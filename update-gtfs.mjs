@@ -833,7 +833,7 @@ export function buildInterurbanFromZip(buffer, radiusKm = INTERURBAN_RADIUS_KM) 
       name: meta.name,
       color: meta.color || "#c8102e",
       source: INTERURBAN_SOURCE.id,
-      stops: stopIds,
+      stops: stopIds.map((id) => `gencat:${id}`),
     });
     for (const dir of [0, 1]) {
       const deps = (departuresByRouteDir.get(`${routeId}:${dir}`) || []).sort((a, b) => a - b);
