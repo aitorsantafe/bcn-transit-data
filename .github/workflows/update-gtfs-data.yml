@@ -35,13 +35,14 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add manifest.json affectedSegments.json stops.json lines.json puntualitat.json rodaliesGtfs.json tramSchedules.json interurbanSummary.json
+          git add manifest.json affectedSegments.json stops.json lines.json puntualitat.json rodaliesGtfs.json tramSchedules.json interurbanSummary.json schedules
           git diff --cached --quiet || (git commit -m "chore: daily GTFS & manifest update" && git push)
       - name: Package static site
         if: always()
         run: |
           mkdir -p _site
           cp manifest.json affectedSegments.json stops.json lines.json puntualitat.json rodaliesGtfs.json tramSchedules.json interurbanSummary.json ATTRIBUTION.md _site/
+          cp -r schedules _site/
       - uses: actions/upload-pages-artifact@v3
         if: always()
         with:
@@ -49,6 +50,10 @@ jobs:
       - id: deployment
         if: always()
         uses: actions/deploy-pages@v4
+      - name: Fail job if interurban feed is stale
+        if: always()
+        run: |
+          node -e "const m=require('./manifest.json'); if(m.interurbanStale){ console.error('interurbanStale=true: ' + (m.warnings||[]).filter(w=>w.includes('interurb')).join(' | ')); process.exit(1); }"
       - name: Fail job if GTFS fetch was stale
         if: steps.gtfs.outcome == 'failure'
         run: exit 1

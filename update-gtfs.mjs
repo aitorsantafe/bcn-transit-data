@@ -712,6 +712,10 @@ export const INTERURBAN_SOURCE = {
   url: "https://territori.gencat.cat/web/.content/home/serveis/visors-cartografia/bases-cartografiques/infraestructures-mobilitat/autobusos-interurbans/busos-interurbans-GTFS.zip",
 };
 
+const STOP_NAME_ALIASES = {
+  "PF08019195": "Estació d'Autobusos de Fabra i Puig (Barcelona)",
+};
+
 const BCN_CENTER = [41.3874, 2.1686];
 export const INTERURBAN_RADIUS_KM = 30;
 
@@ -725,8 +729,26 @@ function splitLines(text) {
   return text.replace(/^\uFEFF/, "").split(/\r?\n/);
 }
 
-export function buildInterurbanFromZip(buffer, radiusKm = INTERURBAN_RADIUS_KM) {
-  const files = extractZipFiles(buffer, ["routes.txt", "stops.txt", "trips.txt", "stop_times.txt"]);
+
+function madridYmd(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
+  const g = (t) => parts.find((p) => p.type === t)?.value || "";
+  return `${g("year")}-${g("month")}-${g("day")}`;
+}
+function addDaysYmd(ymd, days) {
+  const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10) + days));
+  return d.toISOString().slice(0, 10);
+}
+function ymdToYyyymmdd(ymd) { return ymd.replace(/-/g, ""); }
+function ymdCompactToIso(c) { return `${c.slice(0,4)}-${c.slice(4,6)}-${c.slice(6,8)}`; }
+function dowFromYmd(ymd) { return new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10))).getUTCDay(); } // 0 Sun
+function dowIdxMon0FromYmd(ymd) { const d = dowFromYmd(ymd); return d === 0 ? 6 : d - 1; }
+
+export function buildInterurbanFromZip(buffer, radiusKm = INTERURBAN_RADIUS_KM, options = {}) {
+  const refDateStr = options.referenceDate || process.env.REFERENCE_DATE || madridYmd(new Date());
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(refDateStr)) throw new Error(`Invalid referenceDate: ${refDateStr}`);
+
+  const files = extractZipFiles(buffer, ["routes.txt", "stops.txt", "trips.txt", "stop_times.txt", "calendar.txt", "calendar_dates.txt"]);
   for (const name of ["routes.txt", "stops.txt", "trips.txt", "stop_times.txt"]) {
     if (!files[name]) throw new Error(`gencat GTFS missing ${name}`);
   }
@@ -738,7 +760,7 @@ export function buildInterurbanFromZip(buffer, radiusKm = INTERURBAN_RADIUS_KM) 
   for (const s of parseCsv(files["stops.txt"]).map(trimRow)) {
     const lat = Number(s.stop_lat), lon = Number(s.stop_lon);
     if (!s.stop_id || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-    stopsById.set(s.stop_id, { id: s.stop_id, name: s.stop_name || s.stop_id, lat, lon });
+    stopsById.set(s.stop_id, { id: s.stop_id, name: STOP_NAME_ALIASES[s.stop_id] || s.stop_name || s.stop_id, lat, lon });
     if (kmFromBcn(lat, lon) <= radiusKm) nearStops.add(s.stop_id);
   }
 
@@ -758,7 +780,7 @@ export function buildInterurbanFromZip(buffer, radiusKm = INTERURBAN_RADIUS_KM) 
   const tripInfo = new Map();
   for (const t of parseCsv(files["trips.txt"]).map(trimRow)) {
     if (!t.trip_id || !t.route_id) continue;
-    tripInfo.set(t.trip_id, { routeId: t.route_id, dir: t.direction_id === "1" ? 1 : 0 });
+    tripInfo.set(t.trip_id, { routeId: t.route_id, dir: t.direction_id === "1" ? 1 : 0, serviceId: t.service_id || "" });
   }
 
   // 3. Primera passada per stop_times: quines rutes toquen una parada propera
@@ -779,77 +801,462 @@ export function buildInterurbanFromZip(buffer, radiusKm = INTERURBAN_RADIUS_KM) 
     if (info) selectedRoutes.add(info.routeId);
   }
 
-  // 4. Segona passada: seqüència de parades per ruta i horaris per direcció
-  const routeStopSeq = new Map();
-  const departuresByRouteDir = new Map();
-  const tripFirstMin = new Map();
-  const toMin = (hms) => {
-    const m = /^(\d{1,2}):(\d{2})/.exec(hms || "");
+  // 4. Calendar
+  const calendarInfo = new Map(); // serviceId -> {start,end,days[7]}
+  let calendarEnd = "";
+  if (files["calendar.txt"]) {
+    for (const c of parseCsv(files["calendar.txt"]).map(trimRow)) {
+      if (!c.service_id) continue;
+      const days = [
+        Number(c.monday || 0),
+        Number(c.tuesday || 0),
+        Number(c.wednesday || 0),
+        Number(c.thursday || 0),
+        Number(c.friday || 0),
+        Number(c.saturday || 0),
+        Number(c.sunday || 0),
+      ];
+      calendarInfo.set(c.service_id, { start: c.start_date || "", end: c.end_date || "", days });
+      if (c.end_date && c.end_date > calendarEnd) calendarEnd = c.end_date;
+    }
+  }
+  const calendarDatesByService = new Map(); // serviceId -> [{date, exception_type}]
+  if (files["calendar_dates.txt"]) {
+    for (const cd of parseCsv(files["calendar_dates.txt"]).map(trimRow)) {
+      if (!cd.service_id || !cd.date) continue;
+      if (!calendarDatesByService.has(cd.service_id)) calendarDatesByService.set(cd.service_id, []);
+      calendarDatesByService.get(cd.service_id).push({ date: cd.date, exception_type: String(cd.exception_type || "") });
+      if (cd.date > calendarEnd) calendarEnd = cd.date;
+    }
+  }
+
+  const toMinRaw = (hms) => {
+    const m = /^(\d{1,2}):(\d{2})/.exec(String(hms || "").trim());
     return m ? Number(m[1]) * 60 + Number(m[2]) : null;
   };
+  const fmtHm = (minRaw) => {
+    const m = ((minRaw % 1440) + 1440) % 1440;
+    const hh = String(Math.floor(m / 60)).padStart(2, "0");
+    const mm = String(m % 60).padStart(2, "0");
+    return `${hh}:${mm}`;
+  };
+
+  // 5. Segona passada: seqüència de parades i horaris per viatge
+  const routeStopSeq = new Map(); // routeId -> Map(tripId -> [{seq,stopId}])
+  const routeTripStops = new Map(); // routeId -> Map(tripId -> [{seq,stopId,minRaw}])
   for (let i = 1; i < stLines.length; i++) {
-    const cols = stLines[i].split(",");
+    const line = stLines[i];
+    if (!line) continue;
+    const cols = line.split(",");
     const tripId = (cols[iTrip] || "").trim();
     const info = tripInfo.get(tripId);
     if (!info || !selectedRoutes.has(info.routeId)) continue;
     const stopId = (cols[iStop] || "").trim();
     const seq = Number((cols[iSeq] || "0").trim());
-    const min = toMin(cols[iDep] || cols[iArr]);
+    const minRaw = toMinRaw(cols[iDep] || cols[iArr]);
     if (!routeStopSeq.has(info.routeId)) routeStopSeq.set(info.routeId, new Map());
     const seqMap = routeStopSeq.get(info.routeId);
     if (!seqMap.has(tripId)) seqMap.set(tripId, []);
     seqMap.get(tripId).push({ seq, stopId });
-    if (min !== null) {
-      // sortida = hora de la parada amb la seqüència més baixa de cada viatge
-      const prev = tripFirstMin.get(tripId);
-      if (!prev || seq < prev.seq) tripFirstMin.set(tripId, { seq, min, key: `${info.routeId}:${info.dir}` });
+    if (minRaw === null) continue;
+    if (!routeTripStops.has(info.routeId)) routeTripStops.set(info.routeId, new Map());
+    const tMap = routeTripStops.get(info.routeId);
+    if (!tMap.has(tripId)) tMap.set(tripId, []);
+    tMap.get(tripId).push({ seq, stopId, minRaw });
+  }
+
+  const isServiceActiveOnDate = (serviceId, ymd) => {
+    const dateStr = ymdToYyyymmdd(ymd);
+    const dowIdx = dowIdxMon0FromYmd(ymd);
+    const cal = calendarInfo.get(serviceId);
+    const dates = calendarDatesByService.get(serviceId) || [];
+    let active = false;
+    if (cal) {
+      if ((!cal.start || dateStr >= cal.start) && (!cal.end || dateStr <= cal.end)) {
+        active = Boolean(cal.days[dowIdx]);
+      }
+    }
+    for (const e of dates) {
+      if (e.date !== dateStr) continue;
+      if (e.exception_type === "1") active = true;
+      else if (e.exception_type === "2") active = false;
+    }
+    return active;
+  };
+
+  // For dates where multiple services are active on the same route, prefer the most specific
+  // service(s) (their active-date set is a strict subset of a more general one). This avoids
+  // merging a reduced seasonal schedule with the base schedule when the feed activates both.
+  const _serviceDatesCache = new Map();
+  const serviceActiveDatesSet = (serviceId) => {
+    if (_serviceDatesCache.has(serviceId)) return _serviceDatesCache.get(serviceId);
+    const cal = calendarInfo.get(serviceId);
+    const dates = calendarDatesByService.get(serviceId) || [];
+    const set = new Set();
+    // calendar-driven dates: approximate by scanning calendar_dates additions/removals and also
+    // mark calendar as broad by using a sentinel when it has regular days.
+    let hasRegularDays = false;
+    if (cal && cal.days.some(Boolean)) {
+      hasRegularDays = true;
+      // expand regular days within range (bounded) - but range can be large; use a marker.
+      // We'll represent broad calendar services specially.
+    }
+    for (const e of dates) {
+      if (e.exception_type === "1") set.add(e.date);
+      // removals don't add
+    }
+    const info = { set, hasRegularDays, cal };
+    _serviceDatesCache.set(serviceId, info);
+    return info;
+  };
+  const isStrictSubsetService = (aId, bId) => {
+    // returns true if A's active coverage is a strict subset of B's
+    const a = serviceActiveDatesSet(aId);
+    const b = serviceActiveDatesSet(bId);
+    // A regular-calendar service is never a strict subset of a calendar_dates-only service
+    if (a.hasRegularDays && !b.hasRegularDays) return false;
+    // A calendar_dates-only service can be subset of a regular-calendar service or of a broader calendar_dates service
+    if (!a.hasRegularDays) {
+      // a is only exception additions
+      if (a.set.size === 0) return false;
+      if (b.hasRegularDays) {
+        // b covers regular days across range; a only covers specific added dates => a is subset if b also covers those dates or broadly
+        // but we can't easily know. Treat as subset only if b is regular AND a has no regular days and a dates all fall within b range.
+        if (!b.cal) return false;
+        for (const d of a.set) {
+          if (b.cal.start && d < b.cal.start) return false;
+          if (b.cal.end && d > b.cal.end) return false;
+          // if b has calendar_dates removal on d, not subset
+          const bDates = calendarDatesByService.get(bId) || [];
+          if (bDates.some(e => e.date === d && e.exception_type === '2')) return false;
+        }
+        // also a must not be equal to b in coverage; since b is regular and a is not, a is narrower
+        return true;
+      }
+      // both calendar_dates-only: subset if every date in a is in b, and b has more
+      if (a.set.size >= b.set.size) return false;
+      for (const d of a.set) if (!b.set.has(d)) return false;
+      return true;
+    }
+    // both regular: hard to tell, don't treat as subset
+    return false;
+  };
+  const pickMostSpecificServices = (serviceIds) => {
+    if (serviceIds.length <= 1) return serviceIds;
+    return serviceIds.filter((sid) => {
+      for (const other of serviceIds) {
+        if (other === sid) continue;
+        if (isStrictSubsetService(sid, other)) {
+          // sid is subset (more specific) => keep sid, but also means other is superset
+        }
+      }
+      return true;
+    }).filter((sid) => {
+      // drop sid if it is a strict superset of some other active service
+      for (const other of serviceIds) {
+        if (other === sid) continue;
+        if (isStrictSubsetService(other, sid)) return false;
+      }
+      return true;
+    });
+  };
+
+  // Service type hints for objective day classification
+  const serviceRunsOnSunday = (serviceId) => {
+    const cal = calendarInfo.get(serviceId);
+    if (cal && cal.days[6]) return true;
+    const dates = calendarDatesByService.get(serviceId) || [];
+    for (const e of dates) {
+      if (e.exception_type !== "1") continue;
+      if (/^\d{8}$/.test(e.date) && dowFromYmd(ymdCompactToIso(e.date)) === 0) return true;
+    }
+    return false;
+  };
+  const serviceRunsOnWeekday = (serviceId) => {
+    const cal = calendarInfo.get(serviceId);
+    if (cal && (cal.days[0] || cal.days[1] || cal.days[2] || cal.days[3] || cal.days[4])) return true;
+    const dates = calendarDatesByService.get(serviceId) || [];
+    for (const e of dates) {
+      if (e.exception_type !== "1") continue;
+      if (!/^\d{8}$/.test(e.date)) continue;
+      const dow = dowFromYmd(ymdCompactToIso(e.date));
+      if (dow >= 1 && dow <= 5) return true;
+    }
+    return false;
+  };
+  const isPureFeinerService = (serviceId) => serviceRunsOnWeekday(serviceId) && !serviceRunsOnSunday(serviceId);
+  const isSundayFestiuService = (serviceId) => serviceRunsOnSunday(serviceId);
+
+  const classifyDate = (ymd, activeServiceIds) => {
+    const dow = dowFromYmd(ymd); // 0 Sun..6 Sat
+    if (dow === 0) return "festiu";
+    if (dow === 6) {
+      // Saturday -> dissabte unless feed only activates festiu services that day
+      if (activeServiceIds.length > 0 && activeServiceIds.every((sid) => isSundayFestiuService(sid))) return "festiu";
+      return "dissabte";
+    }
+    // Mon-Fri: feiner, except festiu between week
+    if (activeServiceIds.length > 0) {
+      const hasSundayFestiu = activeServiceIds.some((sid) => isSundayFestiuService(sid));
+      const hasPureFeiner = activeServiceIds.some((sid) => isPureFeinerService(sid));
+      if (hasSundayFestiu && !hasPureFeiner) return "festiu";
+    }
+    return "feiner";
+  };
+
+  // Precompute activeToday (Europe/Madrid) based on referenceDate/today context? activeToday is informational
+  const todayStr = madridYmd(new Date());
+  const selectedServiceIds = new Set();
+  for (const routeId of selectedRoutes) {
+    const trips = routeStopSeq.get(routeId);
+    if (!trips) continue;
+    for (const tripId of trips.keys()) {
+      const info = tripInfo.get(tripId);
+      if (info?.serviceId) selectedServiceIds.add(info.serviceId);
     }
   }
-
-  for (const { min, key } of tripFirstMin.values()) {
-    if (!departuresByRouteDir.has(key)) departuresByRouteDir.set(key, []);
-    departuresByRouteDir.get(key).push(min);
+  let activeToday = 0;
+  for (const sid of selectedServiceIds) {
+    if (isServiceActiveOnDate(sid, todayStr)) activeToday++;
   }
 
+  // 6. Build lines, summary and schedules (per-date)
+  const version = new Date().toISOString().slice(0, 10);
   const lines = [];
   const usedStops = new Set();
   const summary = [];
+  const schedules = {}; // code -> schedule doc
+
+  const next60 = Array.from({ length: 60 }, (_, i) => addDaysYmd(refDateStr, i));
+  const next14 = next60.slice(0, 14);
+
+  // group selected routes by code
+  const routesByCode = new Map();
   for (const routeId of selectedRoutes) {
     const meta = routeMeta.get(routeId);
     if (!meta) continue;
-    const trips = routeStopSeq.get(routeId);
-    if (!trips || trips.size === 0) continue;
-    let best = [];
-    for (const seq of trips.values()) if (seq.length > best.length) best = seq;
-    best.sort((a, b) => a.seq - b.seq);
-    const stopIds = best.map((s) => s.stopId).filter((id) => stopsById.has(id));
-    if (stopIds.length < 2) continue;
-    for (const id of stopIds) usedStops.add(id);
+    if (!routesByCode.has(meta.code)) routesByCode.set(meta.code, []);
+    routesByCode.get(meta.code).push(routeId);
+  }
+
+  for (const [code, routeIds] of routesByCode) {
+    // pick canonical route (most stops)
+    let canonicalRouteId = routeIds[0];
+    let canonicalStops = [];
+    let canonicalMeta = routeMeta.get(canonicalRouteId);
+    for (const routeId of routeIds) {
+      const trips = routeStopSeq.get(routeId);
+      if (!trips || trips.size === 0) continue;
+      let best = [];
+      for (const seq of trips.values()) if (seq.length > best.length) best = seq;
+      best.sort((a, b) => a.seq - b.seq);
+      const stopIds = best.map((s) => s.stopId).filter((id) => stopsById.has(id));
+      if (stopIds.length > canonicalStops.length) {
+        canonicalStops = stopIds;
+        canonicalRouteId = routeId;
+        canonicalMeta = routeMeta.get(routeId);
+      }
+    }
+    if (!canonicalMeta || canonicalStops.length < 2) continue;
+    for (const id of canonicalStops) usedStops.add(id);
+
     lines.push({
-      code: meta.code,
+      code: canonicalMeta.code,
       variant: "0",
       network: INTERURBAN_SOURCE.network,
       operator: INTERURBAN_SOURCE.operator,
-      name: meta.name,
-      color: meta.color || "#c8102e",
+      name: canonicalMeta.name,
+      color: canonicalMeta.color || "#c8102e",
       source: INTERURBAN_SOURCE.id,
-      stops: stopIds.map((id) => `gencat:${id}`),
+      stops: canonicalStops.map((id) => `gencat:${id}`),
     });
+
+    // Dir templates (stop pattern)
+    const dirTemplates = new Map();
     for (const dir of [0, 1]) {
-      const deps = (departuresByRouteDir.get(`${routeId}:${dir}`) || []).sort((a, b) => a - b);
-      if (!deps.length) continue;
-      summary.push({
-        code: meta.code,
-        dir,
-        first: deps[0],
-        last: deps[deps.length - 1],
-        trips: deps.length,
-        headway: deps.length > 1 ? Math.round((deps[deps.length - 1] - deps[0]) / (deps.length - 1)) : 0,
+      const tripsSeq = routeStopSeq.get(canonicalRouteId) || new Map();
+      let bestDir = [];
+      for (const [tripId, seq] of tripsSeq) {
+        const info = tripInfo.get(tripId);
+        if (!info || info.dir !== dir) continue;
+        const sorted = [...seq].sort((a, b) => a.seq - b.seq);
+        const ids = sorted.map((s) => s.stopId).filter((id) => stopsById.has(id));
+        if (ids.length > bestDir.length) bestDir = ids;
+      }
+      if (bestDir.length < 2) {
+        if (dir === 0) bestDir = canonicalStops;
+        else bestDir = [...canonicalStops].reverse();
+      }
+      dirTemplates.set(dir, {
+        stopIds: bestDir,
+        headsign: bestDir.length ? (stopsById.get(bestDir[bestDir.length - 1])?.name || "") : "",
       });
+    }
+
+    const tripStopsMap = routeTripStops.get(canonicalRouteId) || new Map();
+
+    const getActiveServicesForDate = (ymd) => {
+      const active = [];
+      for (const [tripId] of tripStopsMap) {
+        const info = tripInfo.get(tripId);
+        if (info?.serviceId && isServiceActiveOnDate(info.serviceId, ymd)) active.push(info.serviceId);
+      }
+      return pickMostSpecificServices([...new Set(active)]);
+    };
+
+    const buildDirTripsForDate = (ymd, dir, activeServiceIds = null) => {
+      const tpl = dirTemplates.get(dir);
+      const activeSet = new Set(activeServiceIds || getActiveServicesForDate(ymd));
+      const bucket = [];
+      for (const [tripId, events] of tripStopsMap) {
+        const info = tripInfo.get(tripId);
+        if (!info || (info.dir === 1 ? 1 : 0) !== dir) continue;
+        if (!info.serviceId) continue;
+        if (!activeSet.has(info.serviceId)) continue;
+        const sortedEvents = [...events].filter((e) => e.minRaw !== null).sort((a, b) => a.seq - b.seq);
+        if (sortedEvents.length === 0) continue;
+        let evIdx = 0;
+        const times = [];
+        let firstMinRaw = null;
+        for (const sid of tpl.stopIds) {
+          let found = null;
+          let foundIdx = -1;
+          for (let j = evIdx; j < sortedEvents.length; j++) {
+            if (sortedEvents[j].stopId === sid) { found = sortedEvents[j]; foundIdx = j; break; }
+          }
+          if (found) {
+            times.push(fmtHm(found.minRaw));
+            if (firstMinRaw === null) firstMinRaw = found.minRaw;
+            evIdx = foundIdx + 1;
+          } else {
+            times.push(null);
+          }
+        }
+        if (firstMinRaw === null) continue;
+        const depMinRaw = sortedEvents[0].minRaw; // original departure (may be >=1440)
+        bucket.push({ depMinRaw, firstMinRaw, times });
+      }
+      // sort by original departure then first aligned
+      bucket.sort((a, b) => a.depMinRaw - b.depMinRaw || a.firstMinRaw - b.firstMinRaw);
+      // dedupe by original departure minute raw
+      const seen = new Set();
+      const deduped = [];
+      for (const t of bucket) {
+        const key = String(t.depMinRaw);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        deduped.push(t);
+      }
+      return deduped;
+    };
+
+    const buildDaySchedule = (ymd) => {
+      const activeSids = getActiveServicesForDate(ymd);
+      const dirs = [];
+      let hasAny = false;
+      for (const dir of [0, 1]) {
+        const tpl = dirTemplates.get(dir);
+        const trips = buildDirTripsForDate(ymd, dir, activeSids);
+        if (trips.length > 0) hasAny = true;
+        dirs.push({
+          dir,
+          headsign: tpl.headsign,
+          stops: tpl.stopIds.map((id) => `gencat:${id}`),
+          trips: trips.map((t) => t.times),
+        });
+      }
+      if (!hasAny) return null;
+      return { dirs };
+    };
+
+    // Build 60-day schedule map with dedupe
+    const datesMap = {};
+    const schedulesMap = {};
+    const scheduleKeyToId = new Map();
+    let schedSeq = 0;
+    const dayScheduleCache = new Map(); // ymd -> schedule object or null
+
+    for (const ymd of next60) {
+      const sched = buildDaySchedule(ymd);
+      dayScheduleCache.set(ymd, sched);
+      if (sched === null) {
+        datesMap[ymd] = null;
+        continue;
+      }
+      const key = JSON.stringify(sched.dirs);
+      let sid = scheduleKeyToId.get(key);
+      if (!sid) {
+        sid = `s${schedSeq++}`;
+        scheduleKeyToId.set(key, sid);
+        schedulesMap[sid] = sched;
+      }
+      datesMap[ymd] = sid;
+    }
+
+    schedules[code] = {
+      code,
+      version,
+      dates: datesMap,
+      schedules: schedulesMap,
+    };
+
+    // 7-ish summary per dir/dayType over next 14 days (mode of exact day schedule)
+    // Precompute classification per date for this line (use same active-service selection as schedules)
+    const dayTypeByYmd = new Map();
+    const activeSidsByYmd = new Map();
+    for (const ymd of next14) {
+      const activeSids = getActiveServicesForDate(ymd);
+      activeSidsByYmd.set(ymd, activeSids);
+      dayTypeByYmd.set(ymd, classifyDate(ymd, activeSids));
+    }
+
+    for (const dir of [0, 1]) {
+      // build per-date "signature" for this dir
+      const byType = new Map(); // dayType -> array of {ymd, key, trips}
+      for (const ymd of next14) {
+        const dayType = dayTypeByYmd.get(ymd);
+        const trips = buildDirTripsForDate(ymd, dir, activeSidsByYmd.get(ymd));
+        const key = trips.length === 0 ? null : JSON.stringify(trips.map((t) => t.times));
+        if (!byType.has(dayType)) byType.set(dayType, []);
+        byType.get(dayType).push({ ymd, key, trips });
+      }
+
+      for (const day of ["feiner", "dissabte", "festiu"]) {
+        const entries = byType.get(day) || [];
+        if (entries.length === 0) continue;
+        // mode by key (including null)
+        const freq = new Map();
+        for (const e of entries) {
+          const k = e.key === null ? "__NULL__" : e.key;
+          if (!freq.has(k)) freq.set(k, { count: 0, firstIdx: freq.size, entry: e });
+          freq.get(k).count++;
+        }
+        // pick most repeated; tie-break by earliest occurrence (firstIdx lower => earlier)
+        let winner = null;
+        for (const v of freq.values()) {
+          if (!winner || v.count > winner.count || (v.count === winner.count && v.firstIdx < winner.firstIdx)) {
+            winner = v;
+          }
+        }
+        if (!winner) continue;
+        if (winner.entry.key === null || winner.entry.trips.length === 0) continue; // no service
+        const deduped = winner.entry.trips;
+        const toDayMin = (t) => {
+          const raw = t.times[0] !== null ? t.depMinRaw : t.firstMinRaw;
+          return ((raw % 1440) + 1440) % 1440;
+        };
+        const firstMin = toDayMin(deduped[0]);
+        const lastMin = toDayMin(deduped[deduped.length - 1]);
+        const n = deduped.length;
+        const spanFirst = deduped[0].depMinRaw;
+        const spanLast = deduped[deduped.length - 1].depMinRaw;
+        const headwayCalc = n > 1 ? Math.round((spanLast - spanFirst) / (n - 1)) : 0;
+        summary.push({ code, dir, day, first: firstMin, last: lastMin, trips: n, headway: headwayCalc });
+      }
     }
   }
 
-  // 5. Parades finals
+  // 8. Parades finals
   const stops = [];
   for (const id of usedStops) {
     const s = stopsById.get(id);
@@ -865,19 +1272,17 @@ export function buildInterurbanFromZip(buffer, radiusKm = INTERURBAN_RADIUS_KM) 
       source: INTERURBAN_SOURCE.id,
     });
   }
-  // omplim lines de cada parada
   const stopById2 = new Map(stops.map((s) => [s.id, s]));
   for (const line of lines) {
     for (const sid of line.stops) {
-      const st = stopById2.get(`gencat:${sid}`);
+      const st = stopById2.get(sid);
       if (st && !st.lines.includes(line.code)) st.lines.push(line.code);
     }
   }
   for (const st of stops) st.lines.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 
-  return { lines, stops, summary, version: new Date().toISOString().slice(0, 10) };
+  return { lines, stops, summary, schedules, version, calendarEnd, activeToday };
 }
-
 // Una entrada per línia (xarxa + codi). Ens quedem el recorregut amb més parades, que és el que
 // el client ja fa servir, i guardem els altres a `variants` per no perdre cap recorregut.
 export function dedupeLines(lines) {
@@ -985,6 +1390,8 @@ async function main() {
 
   // Interurbans de la Generalitat: xarxa pròpia. Si falla, no atura la resta del catàleg.
   let interurbanDoc = null;
+  let interurbanZipSha256 = null;
+  let interurbanLastModified = null;
   try {
     const iRes = await fetch(INTERURBAN_SOURCE.url, {
       headers: { "User-Agent": "bcn-transit-data/1.0" },
@@ -992,13 +1399,19 @@ async function main() {
     if (!iRes.ok) {
       sourceStatus.interurban = { ok: false, status: iRes.status };
     } else {
+      interurbanLastModified = iRes.headers.get("last-modified");
       const iBuf = Buffer.from(await iRes.arrayBuffer());
+      interurbanZipSha256 = sha256(iBuf);
       interurbanDoc = buildInterurbanFromZip(iBuf);
       sourceStatus.interurban = {
         ok: true,
         status: iRes.status,
         lines: interurbanDoc.lines.length,
         stops: interurbanDoc.stops.length,
+        lastModified: interurbanLastModified,
+        zipSha256: interurbanZipSha256,
+        calendarEnd: interurbanDoc.calendarEnd || null,
+        activeToday: interurbanDoc.activeToday ?? null,
       };
     }
   } catch (err) {
@@ -1077,6 +1490,29 @@ async function main() {
     licence: "Llicència oberta d'ús d'informació - Catalunya",
     summary: interurbanDoc ? interurbanDoc.summary : [],
   }));
+
+  // Schedules interurbans: un fitxer per codi publicat
+  const schedulesDir = 'schedules';
+  fs.mkdirSync(schedulesDir, { recursive: true });
+  const scheduleIndex = { version: nowIso.slice(0, 10), files: {} };
+  const scheduleCodes = interurbanDoc ? Object.keys(interurbanDoc.schedules || {}).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })) : [];
+  for (const code of scheduleCodes) {
+    const sched = interurbanDoc.schedules[code];
+    const out = Buffer.from(JSON.stringify(sched));
+    const fileName = `${code}.json`;
+    fs.writeFileSync(`${schedulesDir}/${fileName}`, out);
+    scheduleIndex.files[code] = { sha256: sha256(out), bytes: out.byteLength };
+  }
+  // Remove stale schedule files not in current index
+  for (const entry of fs.readdirSync(schedulesDir)) {
+    if (entry === 'index.json') continue;
+    if (!entry.endsWith('.json')) continue;
+    const code = entry.slice(0, -5);
+    if (!scheduleIndex.files[code]) fs.unlinkSync(`${schedulesDir}/${entry}`);
+  }
+  const schedulesIndexOut = Buffer.from(JSON.stringify(scheduleIndex));
+  fs.writeFileSync(`${schedulesDir}/index.json`, schedulesIndexOut);
+
   fs.writeFileSync('stops.json', stopsOut);
   fs.writeFileSync('lines.json', linesOut);
   fs.writeFileSync('rodaliesGtfs.json', rodaliesOut);
@@ -1092,11 +1528,35 @@ async function main() {
     warnings.push(`Rutes marcades com a inactives: ${routeChanges.disappeared.join(', ')}`);
   }
 
+  // Estalvi interurbà: camp separat del stale global
+  let interurbanStale = false;
+  if (interurbanDoc) {
+    const calEnd = interurbanDoc.calendarEnd || '';
+    let daysToEnd = Infinity;
+    if (/^\d{8}$/.test(calEnd)) {
+      const endDate = new Date(Date.UTC(Number(calEnd.slice(0, 4)), Number(calEnd.slice(4, 6)) - 1, Number(calEnd.slice(6, 8))));
+      const todayParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+      const gp = (t) => todayParts.find((p) => p.type === t)?.value || '';
+      const todayUtc = new Date(Date.UTC(Number(gp('year')), Number(gp('month')) - 1, Number(gp('day'))));
+      daysToEnd = Math.floor((endDate - todayUtc) / 86400000);
+    }
+    interurbanStale = daysToEnd < 21 || (interurbanDoc.activeToday ?? 0) === 0;
+    if (interurbanStale) {
+      if ((interurbanDoc.activeToday ?? 0) === 0) {
+        warnings.push('Cap servei actiu avui al feed interurbà');
+      }
+      if (daysToEnd < 21 && calEnd) {
+        warnings.push(`Feed interurbà caduca el ${calEnd}`);
+      }
+    }
+  }
+
   const manifest = {
     version: nowIso.slice(0, 10),
     generatedAt: nowIso,
     stale: false,
     lastGoodAt: nowIso,
+    interurbanStale,
     attribution: 'FGC (CC BY 4.0), TRAM, AMB (Llei 37/2007), TMB (condicions TMB Open Data), Renfe, gencat.cat i ATM',
     sources: sourceStatus,
     routeChanges,
@@ -1129,6 +1589,10 @@ async function main() {
       'interurbanSummary.json': {
         url: 'https://aitorsantafe.github.io/bcn-transit-data/interurbanSummary.json',
         sha256: sha256(interurbanSummaryOut)
+      },
+      'schedules/index.json': {
+        url: 'https://aitorsantafe.github.io/bcn-transit-data/schedules/index.json',
+        sha256: sha256(schedulesIndexOut)
       }
     }
   };

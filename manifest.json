@@ -1,8 +1,9 @@
 {
   "version": "2027-01-02",
-  "generatedAt": "2027-01-02T11:14:00.222Z",
+  "generatedAt": "2027-01-02T18:06:00.214Z",
   "stale": false,
-  "lastGoodAt": "2027-01-02T11:14:00.222Z",
+  "lastGoodAt": "2027-01-02T18:06:00.214Z",
+  "interurbanStale": false,
   "attribution": "FGC (CC BY 4.0), TRAM, AMB (Llei 37/2007), TMB (condicions TMB Open Data), Renfe, gencat.cat i ATM",
   "sources": {
     "fgc": {
@@ -50,8 +51,12 @@
     "interurban": {
       "ok": true,
       "status": 200,
-      "lines": 300,
-      "stops": 3504
+      "lines": 286,
+      "stops": 3389,
+      "lastModified": "Mon, 21 Dec 2026 16:02:34 GMT",
+      "zipSha256": "7d4270c424a8955db7bf430abe68e7e57686c258b49906d642de579aecfbb664",
+      "calendarEnd": "20270601",
+      "activeToday": 35
     }
   },
   "routeChanges": {
@@ -192,7 +197,11 @@
     },
     "interurbanSummary.json": {
       "url": "https://aitorsantafe.github.io/bcn-transit-data/interurbanSummary.json",
-      "sha256": "f9596d08bdd02440a5149ec986b359ade740669700e9ad2b1682d4ced1331222"
+      "sha256": "d36dc927c73af7d2b967b032052299736080a986d5d9463f76a29a4c67346592"
+    },
+    "schedules/index.json": {
+      "url": "https://aitorsantafe.github.io/bcn-transit-data/schedules/index.json",
+      "sha256": "5bc0dd0e409903cc7ecc523971f0881083be91d15402a55899a8825f95e0ef2e"
     }
   }
 }
